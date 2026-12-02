@@ -75,9 +75,9 @@ function renderKeys(){
     <label class="muted">أو استرجع من نسخة احتياطية: <input type="file" accept=".json" onchange="importKeys(this)"></label></div>`;
     return;
   }
-  const line='"public_key": '+JSON.stringify(pub)+',';
+  const line='"public_key": '+JSON.stringify(pub);
   $('#keys').innerHTML=`<div class="ok">✅ المفاتيح جاهزة</div>
-  <div class="muted">افتح ملف <b>config.json</b> في الريبو، واستبدل السطر <b>"public_key": null,</b> بالسطر ده بالظبط (مرة واحدة قبل بناء الـ exe). المفتاح العام مش سر، تقدر ترفعه على GitHub:</div>
+  <div class="muted">افتح ملف <b>config.json</b> في الريبو، واستبدل السطر <b>"public_key": null</b> بالسطر ده بالظبط (من غير ما تضيف فاصلة في الآخر، لأنه آخر سطر في الملف) (مرة واحدة قبل بناء الـ exe). المفتاح العام مش سر، تقدر ترفعه على GitHub:</div>
   <textarea id="publine" readonly>${esc(line)}</textarea>
   <div class="row"><button onclick="cp('publine')">نسخ السطر</button><button class="gray" onclick="exportKeys()">تنزيل نسخة احتياطية من المفاتيح</button>
   <button class="red" onclick="genKeys()">توليد مفاتيح جديدة</button></div>`;
