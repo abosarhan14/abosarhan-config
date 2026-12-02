@@ -63,7 +63,7 @@ small{color:#6b7f72}
 <script>
 const SECRET_SALT = "ABSARHAN_PSSHOP_PARTITION_SALT_2026";
 const DEF_CFG = "https://raw.githubusercontent.com/abosarhan14/abosarhan-config/main/current_url.txt";
-const LEDGER_KEY = "psshop_codes_ledger_v2";
+const LEDGER_KEY = "psshop_codes_ledger_v3";
 const $ = id => document.getElementById(id);
 const get = (k, d='') => { try { return localStorage.getItem(k) ?? d; } catch(e) { return d; } };
 const put = (k, v) => { try { localStorage.setItem(k, v); } catch(e) {} };
@@ -99,7 +99,7 @@ async function base() {
 
 async function api(action, data) {
   const b = await base();
-  const url = (location.origin === b ? location.pathname.replace(/[^/]*$/, '') : b + '/psshop_sync/') + 'psshop_codes.php?action=' + action;
+  const url = (location.origin === b ? location.pathname.replace(/[^/]*$/, '') : b + '/activation/psshop_sync/') + 'psshop_codes.php?action=' + action;
   const opts = data
     ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }
     : { method: 'GET', cache: 'no-store' };
