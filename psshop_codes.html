@@ -40,10 +40,8 @@ small{color:#6b7f72}
   </div>
 
   <div class="card">
-    <b>كود جديد (مرتبط ببارتيشن العميل)</b>
+    <b>كود جديد (البرنامج يتولى تخزين بيانات البارتيشن تلقائياً)</b>
     <input id="shop" placeholder="اسم العميل / المحل">
-    <input id="drive" placeholder="حرف البارتيشن (مثال: D:)" style="direction:ltr">
-    <input id="serial" placeholder="الرقم التسلسلي Serial للبارتيشن (مثال: 1A2B-3C4D)" style="direction:ltr">
     <div class="row"><button onclick="gen()">➕ ولّد كود</button></div>
     <div id="fresh"></div>
   </div>
@@ -54,7 +52,7 @@ small{color:#6b7f72}
       <button class="alt sm" onclick="sync(true)">🔄 مزامنة</button>
     </div>
     <div id="srvstate"><small>جاري الاتصال بالسيرفر…</small></div>
-    <input id="q" type="search" placeholder="🔍 بحث: اسم المحل / البارتيشن / Serial / الكود" oninput="render()">
+    <input id="q" type="search" placeholder="🔍 بحث: اسم المحل / الكود" oninput="render()">
     <div id="list"></div>
   </div>
 </main>
@@ -63,7 +61,7 @@ small{color:#6b7f72}
 <script>
 const SECRET_SALT = "ABSARHAN_PSSHOP_PARTITION_SALT_2026";
 const DEF_CFG = "https://raw.githubusercontent.com/abosarhan14/abosarhan-config/main/current_url.txt";
-const LEDGER_KEY = "psshop_codes_ledger_v3";
+const LEDGER_KEY = "psshop_codes_ledger_v4";
 const $ = id => document.getElementById(id);
 const get = (k, d='') => { try { return localStorage.getItem(k) ?? d; } catch(e) { return d; } };
 const put = (k, v) => { try { localStorage.setItem(k, v); } catch(e) {} };
@@ -113,24 +111,24 @@ async function sha256Hex(str) {
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
 }
 
-async function makePartitionCode(drive, serial) {
-  const d = drive.trim().toUpperCase();
-  const s = serial.trim().toUpperCase();
-  const fp = await sha256Hex(`${d}|${s}|${SECRET_SALT}`);
-  const dg = await sha256Hex(`${fp}|PSSHOP_ACTIVATED`);
-  return `PS-${dg.slice(0,4)}-${dg.slice(4,8)}-${dg.slice(8,12)}-${dg.slice(12,16)}`;
+function normalizeShopName(name) {
+  return (name || '').trim().replace(/\s+/g, ' ').toUpperCase();
+}
+
+async function makeShopCode(shopName) {
+  const cleanShop = normalizeShopName(shopName);
+  const digest = await sha256Hex(`${cleanShop}|${SECRET_SALT}|PSSHOP_SHOP_ACTIVATION`);
+  return `PS-${digest.slice(0,4)}-${digest.slice(4,8)}-${digest.slice(8,12)}-${digest.slice(12,16)}`;
 }
 
 async function gen() {
   const shop = $('shop').value.trim();
-  const drive = $('drive').value.trim().toUpperCase();
-  const serial = $('serial').value.trim().toUpperCase();
-  if (!drive || !serial) { toast('اكتب حرف البارتيشن والـ Serial'); return; }
+  if (!shop) { toast('اكتب اسم العميل / المحل'); return; }
 
-  const code = await makePartitionCode(drive, serial);
+  const code = await makeShopCode(shop);
   const idx = ledger.findIndex(x => x.code === code);
-  const item = { shop, drive, serial, code, created: Math.floor(Date.now() / 1000), synced: false };
-  if (idx >= 0) ledger[idx] = { ...ledger[idx], shop: shop || ledger[idx].shop, synced: false };
+  const item = { shop, code, created: Math.floor(Date.now() / 1000), synced: false };
+  if (idx >= 0) ledger[idx] = { ...ledger[idx], shop, synced: false };
   else ledger.unshift(item);
 
   save();
@@ -153,8 +151,6 @@ function mergeServerCodes(list) {
     map.set(r.code, {
       code: r.code,
       shop: r.shop || (prev ? prev.shop : ''),
-      drive: r.drive || (prev ? prev.drive : ''),
-      serial: r.serial || (prev ? prev.serial : ''),
       created: r.created || (prev ? prev.created : Math.floor(Date.now() / 1000)),
       synced: true
     });
@@ -184,11 +180,11 @@ async function sync(manual) {
 
 function render() {
   const q = ($('q')?.value || '').trim().toLowerCase();
-  const rows = ledger.filter(x => !q || `${x.shop || ''} ${x.drive || ''} ${x.serial || ''} ${x.code || ''}`.toLowerCase().includes(q));
+  const rows = ledger.filter(x => !q || `${x.shop || ''} ${x.code || ''}`.toLowerCase().includes(q));
   $('list').innerHTML = rows.map(x => `
     <div class="item">
       <div class="code" onclick="cp('${x.code}')">${x.code}</div>
-      <div>${x.synced ? '<span class="badge synced">✔ متزامن</span>' : '<span class="badge wait">⏳ لم يُرفع للسيرفر</span>'} <small>${x.shop || ''} — ${x.drive || ''} (${x.serial || ''})</small></div>
+      <div>${x.synced ? '<span class="badge synced">✔ متزامن</span>' : '<span class="badge wait">⏳ لم يُرفع للسيرفر</span>'} <small>${x.shop || ''}</small></div>
     </div>
   `).join('') || '<small>لسه مفيش أكواد</small>';
 }
