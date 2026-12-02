@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1B7F3B">
+<title>PSShop Keys - مفاتيح الاشتراك</title>
+<style>
+:root{--g:#1B7F3B;--d:#0F4D23;--y:#F2B705;--bg:#F4FAF6;--t:#14231a;--c:#fff;--b:#d6e6db;--r:#b3261e;--m:#5f7366}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1a12;--t:#e6f2ea;--c:#16261c;--b:#274433;--m:#9bb3a3;--r:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--t);font:16px/1.5 "Segoe UI",Tahoma,Arial,sans-serif}
+header{background:var(--g);color:#fff;padding:14px 16px;font-weight:700;font-size:18px;border-bottom:4px solid var(--y)}
+main{max-width:760px;margin:0 auto;padding:12px 16px 60px}
+h2{margin:18px 0 8px}
+.card{background:var(--c);border:1px solid var(--b);border-radius:12px;padding:14px;margin:12px 0}
+.muted{color:var(--m);font-size:14px}.e{color:var(--r)}.ok{color:var(--g);font-weight:700}
+input,select,button,textarea{font:inherit;border-radius:10px;border:1px solid var(--b);padding:10px 12px;background:var(--bg);color:var(--t);max-width:100%}
+button{background:var(--g);color:#fff;border:0;font-weight:700;cursor:pointer}
+button.green{background:var(--g)}button.gray{background:transparent;color:var(--g);border:1px solid var(--g)}button.red{background:var(--r);color:#fff}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;align-items:center}
+.row input,.row select{flex:1;min-width:120px}
+textarea{width:100%;min-height:80px;direction:ltr;font-size:13px}
+table{width:100%;border-collapse:collapse;background:var(--c);border-radius:10px;overflow:hidden}
+th,td{padding:8px;text-align:right;border-bottom:1px solid var(--b);font-size:14px}th{background:var(--bg)}
+.wrap{overflow-x:auto}.late{color:var(--r);font-weight:700}.soon{color:#b26a00;font-weight:700}.dev{direction:ltr}
+</style>
+</head>
+<body>
+<header>🔑 أكواد تفعيل PSShop</header>
+<main>
+<div class="card muted">الصفحة دي ليك أنت بس. المفتاح الخاص بيتحفظ في متصفحك أنت بس (مش بيتبعت لأي مكان). ماترفعش ملف نسخة المفاتيح الاحتياطية على GitHub أبدًا.</div>
+
+<h2>1) مفاتيح التوقيع</h2>
+<div class="card" id="keys"></div>
+
+<h2>2) إصدار مفتاح اشتراك</h2>
+<div class="card">
+<div class="row"><input id="dev" class="dev" placeholder="رمز جهاز العميل (XXXX-XXXX-XXXX) من الإعدادات"><input id="cust" placeholder="اسم العميل / المحل"></div>
+<div class="row"><input id="phone" placeholder="تليفون العميل (اختياري)">
+<select id="plan"><option value="30">شهر (30 يوم)</option><option value="90">3 شهور (90 يوم)</option><option value="180">6 شهور (180 يوم)</option><option value="365" selected>سنة (365 يوم)</option><option value="custom">عدد أيام مخصص</option></select>
+<input id="days" type="number" min="1" placeholder="عدد الأيام" style="display:none"></div>
+<div class="muted" id="preview"></div>
+<button class="green" onclick="issue()">إصدار المفتاح</button>
+<div class="e" id="err"></div>
+<div id="out" style="display:none">
+<h2>المفتاح</h2><textarea id="keyout" readonly></textarea>
+<div class="row"><button onclick="cp('keyout')">نسخ المفتاح</button><a id="wa" target="_blank"><button class="gray" type="button">إرسال واتساب</button></a></div>
+</div>
+</div>
+
+<h2>3) سجل العملاء والاشتراكات</h2>
+<div class="wrap"><table><thead><tr><th>العميل</th><th>الجهاز</th><th>ينتهي</th><th>الباقي</th><th>تاريخ الإصدار</th><th></th></tr></thead><tbody id="log"></tbody></table></div>
+<div class="row"><button class="gray" onclick="exportLog()">تنزيل السجل</button><label class="muted">استرجاع سجل: <input type="file" accept=".json" onchange="importLog(this)"></label></div>
+</main>
+
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const p2=n=>String(n).padStart(2,'0'), DAY=864e5;
+const dstr=ms=>{const d=new Date(ms);return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());};
+const addDays=(s,n)=>{const d=new Date(s+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
+const daysBetween=(a,b)=>Math.round((Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/DAY);
+const bytesToB64u=u=>{let s='';u.forEach(c=>s+=String.fromCharCode(c));return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');};
+const ls={get(k){try{return JSON.parse(localStorage.getItem(k));}catch(e){return null;}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){alert('تعذر الحفظ في المتصفح');}}};
+const normDev=s=>String(s).toUpperCase().replace(/[^A-Z0-9]/g,'');
+function cp(id){const t=$('#'+id);t.select();try{navigator.clipboard.writeText(t.value);}catch(e){document.execCommand('copy');}}
+
+/* ---- المفاتيح ---- */
+function renderKeys(){
+  const pub=ls.get('lm_pub'), priv=ls.get('lm_priv');
+  if(!pub||!priv){
+    $('#keys').innerHTML=`<div class="muted">لسه ماعملتش مفاتيح. دوس توليد مرة واحدة بس، واحتفظ بنسخة احتياطية من المفتاح الخاص. لو ضاع مش هتقدر تصدر مفاتيح جديدة، ولو اتسرب أي حد يقدر يصدر مفاتيح.</div>
+    <div class="row"><button class="green" onclick="genKeys()">توليد المفاتيح</button>
+    <label class="muted">أو استرجع من نسخة احتياطية: <input type="file" accept=".json" onchange="importKeys(this)"></label></div>`;
+    return;
+  }
+  const line='"public_key": '+JSON.stringify(pub)+',';
+  $('#keys').innerHTML=`<div class="ok">✅ المفاتيح جاهزة</div>
+  <div class="muted">افتح ملف <b>config.json</b> في الريبو، واستبدل السطر <b>"public_key": null,</b> بالسطر ده بالظبط (مرة واحدة قبل بناء الـ exe). المفتاح العام مش سر، تقدر ترفعه على GitHub:</div>
+  <textarea id="publine" readonly>${esc(line)}</textarea>
+  <div class="row"><button onclick="cp('publine')">نسخ السطر</button><button class="gray" onclick="exportKeys()">تنزيل نسخة احتياطية من المفاتيح</button>
+  <button class="red" onclick="genKeys()">توليد مفاتيح جديدة</button></div>`;
+}
+async function genKeys(){
+  if(ls.get('lm_priv')&&!confirm('تحذير: المفاتيح الجديدة هتخلي كل المفاتيح القديمة اللي اتباعت ما تشتغلش، ولازم تحدّث التطبيق عند كل العملاء. متأكد؟'))return;
+  const kp=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+  ls.set('lm_priv',await crypto.subtle.exportKey('jwk',kp.privateKey));
+  ls.set('lm_pub',await crypto.subtle.exportKey('jwk',kp.publicKey));
+  renderKeys();
+}
+function download(name,obj){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(obj)],{type:'application/json'}));a.download=name;document.body.appendChild(a);a.click();a.remove();}
+function exportKeys(){download('license-keys-BACKUP-'+dstr(Date.now())+'.json',{priv:ls.get('lm_priv'),pub:ls.get('lm_pub')});}
+function importKeys(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const o=JSON.parse(r.result);if(!o.priv||!o.pub)throw 0;ls.set('lm_priv',o.priv);ls.set('lm_pub',o.pub);renderKeys();}catch(e){alert('ملف غير صالح');}};r.readAsText(f);}
+
+/* ---- الإصدار ---- */
+function chosenDays(){const v=$('#plan').value;return v==='custom'?Math.max(1,parseInt($('#days').value)||0):+v;}
+function baseExp(dev){ // التجديد بيمتد من تاريخ الانتهاء لو لسه ساري
+  const today=dstr(Date.now());let best=today;
+  (ls.get('lm_log')||[]).forEach(r=>{if(r.dev===dev&&r.exp>best)best=r.exp;});return best;}
+function updatePreview(){
+  $('#days').style.display=$('#plan').value==='custom'?'':'none';
+  const dev=normDev($('#dev').value),n=chosenDays();
+  $('#preview').textContent=(dev.length===12&&n)?'هينتهي الاشتراك في: '+addDays(baseExp(dev),n)+(baseExp(dev)>dstr(Date.now())?' (تجديد ممتد من الاشتراك الحالي)':''):'';
+}
+async function issue(){
+  $('#err').textContent='';
+  const priv=ls.get('lm_priv');if(!priv){$('#err').textContent='ولّد المفاتيح الأول.';return;}
+  const dev=normDev($('#dev').value),name=$('#cust').value.replace(/\|/g,' ').trim().slice(0,60),n=chosenDays();
+  if(dev.length!==12){$('#err').textContent='رمز الجهاز لازم 12 حرف/رقم (XXXX-XXXX-XXXX).';return;}
+  if(!name){$('#err').textContent='اكتب اسم العميل.';return;}
+  if(!n){$('#err').textContent='حدد عدد الأيام.';return;}
+  const exp=addDays(baseExp(dev),n), plan=n>=365?'سنوي':n+' يوم';
+  const payload=new TextEncoder().encode([dev,exp,name,plan].join('|'));
+  const key=await crypto.subtle.importKey('jwk',priv,{name:'ECDSA',namedCurve:'P-256'},false,['sign']);
+  const sig=new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},key,payload));
+  const out=bytesToB64u(payload)+'.'+bytesToB64u(sig);
+  $('#keyout').value=out;$('#out').style.display='';
+  const msg='مفتاح تفعيل اشتراكك ('+plan+' - ينتهي '+exp+'):\n\n'+out+'\n\nالصقه في البرنامج: الإعدادات > تفعيل / تجديد.';
+  $('#wa').href='https://wa.me/'+($('#phone').value.replace(/\D/g,''))+'?text='+encodeURIComponent(msg);
+  const log=ls.get('lm_log')||[];log.unshift({id:Date.now(),name,dev,exp,phone:$('#phone').value.trim(),issued:dstr(Date.now()),key:out});ls.set('lm_log',log);
+  renderLog();
+}
+function renderLog(){
+  const log=ls.get('lm_log')||[],today=dstr(Date.now());
+  $('#log').innerHTML=log.map(r=>{const left=daysBetween(today,r.exp);
+    return `<tr><td>${esc(r.name)}<br><span class="muted">${esc(r.phone)}</span></td><td class="dev">${esc(r.dev.match(/.{4}/g).join('-'))}</td><td>${esc(r.exp)}</td>
+    <td class="${left<0?'late':left<=14?'soon':''}">${left<0?'منتهي':left+' يوم'}</td><td>${esc(r.issued)}</td>
+    <td><button class="gray" onclick="reuse(${r.id})">تجديد</button> <button class="red" onclick="delLog(${r.id})">×</button></td></tr>`;}).join('')||'<tr><td colspan="6" class="muted">لسه مفيش مفاتيح اتصدرت.</td></tr>';
+}
+function reuse(id){const r=(ls.get('lm_log')||[]).find(x=>x.id===id);if(!r)return;$('#dev').value=r.dev.match(/.{4}/g).join('-');$('#cust').value=r.name;$('#phone').value=r.phone;updatePreview();window.scrollTo(0,0);}
+function delLog(id){if(confirm('حذف من السجل؟ (مفتاح العميل هيفضل شغال لحد انتهائه)')){ls.set('lm_log',(ls.get('lm_log')||[]).filter(x=>x.id!==id));renderLog();}}
+function importLog(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const a=JSON.parse(r.result);if(!Array.isArray(a))throw 0;
+  const cur=ls.get('lm_log')||[],ids=new Set(cur.map(x=>x.id));a.forEach(x=>{if(x&&x.id&&x.dev&&x.exp&&!ids.has(x.id))cur.push(x);});
+  cur.sort((x,y)=>y.id-x.id);ls.set('lm_log',cur);renderLog();}catch(e){alert('ملف غير صالح');}};r.readAsText(f);}
+function exportLog(){download('license-log-'+dstr(Date.now())+'.json',ls.get('lm_log')||[]);}
+['dev','plan','days'].forEach(i=>$('#'+i).addEventListener('input',updatePreview));
+renderKeys();renderLog();
+</script>
+</body>
+</html>
