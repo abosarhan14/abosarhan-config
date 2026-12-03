@@ -55,16 +55,19 @@ textarea{width:100%;min-height:70px;direction:ltr;font-size:13px}
 <div class="row"><button class="gray sm" onclick="cp('pub')">نسخ</button></div>
 </div>
 
-<div id="admin" style="display:none">
 <h2>عميل جديد</h2>
 <div class="card">
 <div class="row"><input id="n_name" placeholder="اسم العميل / المحل"><input id="n_phone" class="ltr" placeholder="تليفون (اختياري)"></div>
 <div class="row"><select id="n_plan"><option value="30">شهر (30 يوم)</option><option value="90">3 شهور</option><option value="180">6 شهور</option><option value="365" selected>سنة</option><option value="custom">عدد أيام مخصص</option></select><input id="n_days" type="number" min="1" placeholder="عدد الأيام" style="display:none"></div>
 <div class="muted">الاشتراك بيبدأ من لحظة ما العميل يفعّل الكود. الكود بيتربط بجهاز واحد.</div>
 <div class="row"><button onclick="addCust()">➕ إضافة عميل وتوليد الكود</button></div>
-<div class="e" id="n_err"></div>
+<div class="e" id="n_err"></div><div id="n_last" style="margin-top:6px"></div>
 </div>
 
+<div class="card" id="pendbox" style="display:none"><b>⏳ أكواد مستنية الرفع للسيرفر <span id="pcnt"></span></b>
+<div class="muted">اتولّدت والسيرفر مقفول. العميل مش هيقدر يفعّلها غير بعد ما تترفع (بتترفع لوحدها أول ما تدخل والسيرفر شغال).</div>
+<div id="plist"></div><div class="row"><button class="gray sm" onclick="flush(true)">رفع الآن</button></div></div>
+<div id="admin" style="display:none">
 <h2>العملاء <span class="muted" id="cnt"></span></h2>
 <div class="row"><input id="q" type="search" placeholder="🔍 بحث بالاسم أو الكود أو التليفون" oninput="render()"><button class="gray" onclick="load(true)">🔄 تحديث</button></div>
 <div class="card" id="list"></div>
@@ -110,7 +113,7 @@ async function connect(){
     const a=await call('auth');ls.set('ps_pw',PW);
     $('#setup').style.display='none';showPub(a.public_key);
     $('#admin').style.display='';st.className='ok';st.textContent='✔ متصل';
-    await load();
+    await flush(false);await load();
   }catch(e){st.className='e';st.textContent='⚠ '+(e.message==='Failed to fetch'?'تعذر الوصول للسيرفر. اتأكد إنه شغال والنفق شغال.':e.message);}
 }
 function showPub(k){$('#pubcard').style.display='';$('#pub').value='"public_key": '+JSON.stringify(k);}
@@ -149,13 +152,32 @@ function renderSeen(){$('#scnt').textContent='('+SEEN.length+')';
 const byId=id=>DATA.find(c=>c.id===id);
 function chosenDays(){const v=$('#n_plan').value;return v==='custom'?Math.max(1,parseInt($('#n_days').value)||0):+v;}
 $('#n_plan').addEventListener('change',()=>{$('#n_days').style.display=$('#n_plan').value==='custom'?'':'none';});
+const RAND='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+function newCode(){const b=new Uint8Array(12);crypto.getRandomValues(b);return Array.from(b,x=>RAND[x%31]).join('');}
+const pend=()=>{try{return JSON.parse(localStorage.getItem('ps_pend')||'[]');}catch(e){return [];}};
+const setPend=a=>{try{localStorage.setItem('ps_pend',JSON.stringify(a));}catch(e){}renderPend();};
+function renderPend(){const a=pend();$('#pendbox').style.display=a.length?'':'none';$('#pcnt').textContent='('+a.length+')';
+  $('#plist').innerHTML=a.map(c=>`<div class="cust"><b>${esc(c.name)}</b> <span class="code" onclick="cp('${c.code}')">${fmtCode(c.code)}</span> <span class="muted">${c.days} يوم</span>
+   <button class="gray sm" onclick="wa2('${c.code}')">واتساب</button> <button class="red sm" onclick="dropPend('${c.code}')">حذف</button></div>`).join('');}
+function dropPend(code){if(confirm('حذف الكود من الطابور؟'))setPend(pend().filter(c=>c.code!==code));}
+function wa2(code){const c=pend().find(x=>x.code===code);if(c)sendWa(c);}
+async function flush(manual){const a=pend();if(!a.length||!PW)return;let left=[];
+  for(const c of a){try{await call('add',c);}catch(e){left.push(c);}}
+  setPend(left);if(!left.length){if(manual)toast('اترفعت كل الأكواد');await load();}else if(manual)toast('السيرفر لسه مش متاح');}
 async function addCust(){
   $('#n_err').textContent='';const name=$('#n_name').value.trim(),days=chosenDays();
   if(!name){$('#n_err').textContent='اكتب اسم العميل.';return;}if(!days){$('#n_err').textContent='حدد المدة.';return;}
-  try{const r=await call('add',{name,phone:$('#n_phone').value.trim(),days});$('#n_name').value='';$('#n_phone').value='';await load();
-    toast('تمت الإضافة. الكود: '+fmtCode(r.customer.code));cp(fmtCode(r.customer.code));}catch(e){$('#n_err').textContent=e.message;}
+  const c={name,phone:$('#n_phone').value.trim(),days,code:newCode()};
+  $('#n_name').value='';$('#n_phone').value='';
+  try{if(!PW||!API)throw new TypeError('offline');
+    await call('add',c);await load();toast('تمت الإضافة. الكود: '+fmtCode(c.code));
+  }catch(e){
+    if(e instanceof TypeError||/Failed to fetch|رد غير مفهوم/.test(e.message||'')){setPend(pend().concat([c]));toast('السيرفر مش متاح: الكود '+fmtCode(c.code)+' اتحفظ ومستني الرفع');}
+    else{$('#n_err').textContent=e.message;return;}}
+  cp(fmtCode(c.code));$('#n_last').innerHTML='آخر كود: <span class="code">'+fmtCode(c.code)+'</span> <button class="gray sm" onclick="sendWa(JSON.parse(this.dataset.c))" data-c=\''+esc(JSON.stringify(c))+'\'>واتساب</button>';
 }
-function wa(id){const c=byId(id);const m='كود تفعيل برنامج '+'PSShop'+' ('+c.days+' يوم):\n\n'+fmtCode(c.code)+'\n\nافتح البرنامج ← الإعدادات ← اكتب الكود ← تفعيل.';
+function wa(id){sendWa(byId(id));}
+function sendWa(c){const m='كود تفعيل برنامج '+'PSShop'+' ('+c.days+' يوم):\n\n'+fmtCode(c.code)+'\n\nافتح البرنامج ← الإعدادات ← اكتب الكود ← تفعيل.';
   const n=String(c.phone||'').replace(/\D/g,'').replace(/^00/,'').replace(/^0/,'20');
   window.open('https://wa.me/'+n+'?text='+encodeURIComponent(m),'_blank');}
 async function act(a,id,extra){try{await call(a,Object.assign({id},extra||{}));await load();toast('تم');}catch(e){toast(e.message);}}
@@ -164,7 +186,8 @@ function resetDev(id){if(confirm('فك ربط الكود بالجهاز؟ (ال�
 function del(id){const c=byId(id);if(confirm('حذف "'+c.name+'" وإيقاف البرنامج عنده؟ (بيتقفل أول ما يتصل بالنت)'))act('delete',id);}
 
 $('#srv').value=ls.get('ps_srv');$('#pw').value=ls.get('ps_pw');
-if(ls.get('ps_pw'))connect();
+renderPend();if(ls.get('ps_pw'))connect();
+setInterval(()=>{if(!PW||$('#admin').style.display==='none'){if(ls.get('ps_pw')&&API!==''||pend().length)connect();}else if(pend().length)flush(false);},45000);
 </script>
 </body>
 </html>
