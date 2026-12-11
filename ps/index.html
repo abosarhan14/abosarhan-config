@@ -301,7 +301,7 @@ function vDevices(){
       <div class="muted">${s.mode==='multi'?'مالتي':'فردي'} · ${money(s.rate)} في الساعة${s.customer?' · '+esc(s.customer):''}</div>
       <div class="timer" data-start="${s.start}" data-rate="${s.rate}" data-id="${s.id}">00:00:00</div>
       <div class="cost">تكلفة الوقت: <b id="c${s.id}">0</b> جنيه</div>
-      ${s.items.length?`<ul class="items">${s.items.map(i=>`<li>${esc(i.name)} × ${i.qty} = ${money(i.qty*i.price)}</li>`).join('')}<li><b>إجمالي المشروبات: ${money(isum)}</b></li></ul>`:''}
+      ${s.items.length?`<ul class="items">${s.items.map((i,n)=>`<li>${esc(i.name)} × ${i.qty} = ${money(i.qty*i.price)} <button class="red" style="padding:2px 10px;font-size:12px" onclick="A.rmItem(${s.id},${n})">إلغاء</button></li>`).join('')}<li><b>إجمالي المشروبات: ${money(isum)}</b></li></ul>`:''}
       ${stock.length?`<form class="row" onsubmit="return A.addItem(this,${s.id})"><select name="pid">${opts}</select><input name="qty" type="number" min="1" value="1" style="max-width:70px"><button class="gray">إضافة</button></form>`:''}
       <form class="row" onsubmit="return A.stop(this,${s.id})"><input name="disc" type="number" min="0" step="0.5" placeholder="خصم (جنيه)"><button class="red">إنهاء وحساب</button></form>
       <button class="gray" style="font-size:13px;padding:5px 10px" onclick="A.cancel(${s.id})">إلغاء الجلسة</button></div>`;
@@ -462,6 +462,13 @@ Object.assign(A,{
   pDel(id){const p=D.products.find(x=>x.id===id);if(!p)return;
     if(!confirm('حذف المنتج "'+p.name+'"؟\nمبيعاته القديمة هتفضل في التقارير.'))return;
     p.active=false;toast('تم حذف المنتج.');save();render();},
+  rmItem(sid,n){const s=D.sessions.find(x=>x.id===sid&&!x.end);if(!s)return;const it=s.items[n];if(!it)return;
+    let q=1;
+    if(it.qty>1){const v=prompt('إلغاء كام من "'+it.name+'"؟ (الموجود '+it.qty+')',String(it.qty));if(v===null)return;q=Math.floor(+v);if(!(q>=1))return;q=Math.min(q,it.qty);}
+    else if(!confirm('إلغاء "'+it.name+'"؟'))return;
+    const p=D.products.find(x=>x.id===it.pid);if(p)p.stock+=q;
+    it.qty-=q;if(it.qty<=0)s.items.splice(n,1);
+    toast('تم إلغاء '+q+' × '+it.name+' وإرجاعه للمخزون.');save();render();},
   sDel(id){const s=D.sessions.find(x=>x.id===id&&x.end);if(!s)return;
     if(!confirm('حذف الفاتورة دي نهائيًا من التقارير؟'))return;
     if(s.items.length&&confirm('إرجاع كميات المشروبات للمخزون؟'))s.items.forEach(i=>{const p=D.products.find(x=>x.id===i.pid);if(p)p.stock+=i.qty;});
