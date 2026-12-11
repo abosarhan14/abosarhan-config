@@ -1,1 +1,2 @@
-{"name":"سيستم إدارة محل بلايستيشن","short_name":"PSShop","start_url":"./","scope":"./","display":"standalone","dir":"rtl","lang":"ar","background_color":"#0f172a","theme_color":"#1e293b","icons":[{"src":"icon.png","sizes":"512x512","type":"image/png"}]}
+{"id":"./","name":"سيستم إدارة محل بلايستيشن","short_name":"PSShop","description":"إدارة محل بلايستيشن: أجهزة، مشاريب، تقارير","start_url":"./","scope":"./","display":"standalone","orientation":"any","dir":"rtl","lang":"ar","background_color":"#0f172a","theme_color":"#1e293b",
+"icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"icon.png","sizes":"512x512","type":"image/png","purpose":"any"},{"src":"icon-maskable.png","sizes":"512x512","type":"image/png","purpose":"maskable"}]}
