@@ -1,0 +1,486 @@
+<!doctype html>
+<html lang="ar" dir="rtl" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="PSShop">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#1e293b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<title>سيستم إدارة محل بلايستيشن</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Tahoma,Arial,sans-serif;background:#0f172a;color:#e2e8f0;font-size:16px}
+nav{background:#1e293b;padding:calc(10px + env(safe-area-inset-top)) 10px 10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;position:sticky;top:0;z-index:5}
+nav b{margin-inline-end:10px;color:#38bdf8}
+nav a{color:#cbd5e1;text-decoration:none;padding:8px 12px;border-radius:8px;background:#0f172a;cursor:pointer}
+nav a.on{background:#0284c7;color:#fff}
+main{padding:12px 12px calc(30px + env(safe-area-inset-bottom));max-width:1200px;margin:auto}
+.flash{background:#14532d;border:1px solid #22c55e;padding:10px;border-radius:8px;margin-bottom:12px}
+.warn{background:#78350f;border-color:#f59e0b}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.card{background:#1e293b;border-radius:12px;padding:14px;border:2px solid #334155}
+.card.busy{border-color:#f59e0b}
+.card.free{border-color:#22c55e}
+.card h3{margin:0 0 6px;display:flex;justify-content:space-between}
+.tag{font-size:12px;padding:2px 8px;border-radius:20px;background:#334155;color:#e2e8f0;text-decoration:none;cursor:pointer}
+.timer{font-size:30px;font-weight:bold;color:#fbbf24;direction:ltr;text-align:center;margin:6px 0}
+.cost{text-align:center;color:#a7f3d0;margin-bottom:8px}
+.muted{color:#94a3b8;font-size:14px}
+input,select,button,textarea{font:inherit;padding:9px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#e2e8f0;max-width:100%}
+button{cursor:pointer;background:#0284c7;border-color:#0284c7;color:#fff}
+button.red{background:#dc2626;border-color:#dc2626}
+button.gray{background:#475569;border-color:#475569}
+button.green{background:#16a34a;border-color:#16a34a}
+form.row,div.row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0;align-items:center}
+form.row input,form.row select{flex:1;min-width:80px}
+table{width:100%;border-collapse:collapse;background:#1e293b;border-radius:10px;overflow:hidden}
+th,td{padding:9px;text-align:right;border-bottom:1px solid #334155;font-size:14px}
+th{background:#334155}
+.wrap{overflow-x:auto}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+.stat{background:#1e293b;padding:12px;border-radius:10px;text-align:center}
+.stat b{display:block;font-size:22px;color:#38bdf8}
+ul.items{margin:6px 0;padding-inline-start:18px;font-size:14px;color:#cbd5e1}
+h2{margin:14px 0 8px}
+.center{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:12px}
+.box{background:#1e293b;padding:24px;border-radius:14px;width:100%;max-width:440px;display:flex;flex-direction:column;gap:10px}
+.e{color:#fca5a5}
+.dev{direction:ltr;text-align:center;font-size:22px;letter-spacing:2px;background:#0f172a;border-radius:8px;padding:10px;user-select:all}
+textarea{width:100%;min-height:90px;direction:ltr}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;z-index:50;padding:12px}
+.modal .box{max-height:92vh;overflow:auto}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<!--NATIVE-->
+<script src="config.js"></script>
+<script>
+/* ================= إعدادات المنتج (عدّلها قبل التوزيع) ================= */
+// الصق هنا المفتاح العام اللي بيطلعه psshop_keys.html (سطر واحد بيبدأ بـ {"key_ops"... أو {"crv"...)
+const CFG = window.PS_CONFIG || {};
+const NATIVE = window.__NATIVE__ || null;
+const PUBLIC_KEY = CFG.PUBLIC_KEY || null;
+const TITLE = CFG.TITLE || 'سيستم إدارة محل بلايستيشن';
+const CENTER = CFG.CENTER || '';
+const SUPPORT = CFG.SUPPORT || '';
+const TRIAL_DAYS = CFG.TRIAL_DAYS || 7;
+const CHECK_EVERY_HOURS = CFG.CHECK_EVERY_HOURS || 6;
+const OFFLINE_GRACE_DAYS = CFG.OFFLINE_GRACE_DAYS || 0; // 0 = البرنامج يكمل أوفلاين ويحسب الوقت المتبقي بنفسه
+const REVOKE_URL = CFG.REVOKE_URL || '';
+const SERVER_URL = CFG.SERVER_URL || '', SERVER_CFG = CFG.SERVER_CFG || '', SERVER_PATH = CFG.SERVER_PATH || '/activation/psshop_sync/psshop_api.php';
+let _srv=null;
+async function serverUrl(force){
+  if(SERVER_URL) return SERVER_URL;
+  if(_srv&&!force) return _srv;
+  if(!SERVER_CFG) return '';
+  try{const c=new AbortController(),t=setTimeout(()=>c.abort(),8000);
+    const r=await fetch(SERVER_CFG+(SERVER_CFG.includes('?')?'&':'?')+'t='+Date.now(),{cache:'no-store',signal:c.signal});clearTimeout(t);
+    if(!r.ok)return ''; const tok=(await r.text()).trim().split(/\s+/)[0]; _srv=new URL(tok).origin+SERVER_PATH; return _srv;}catch(e){return '';}
+}
+async function serverCall(action,data){
+  const u=await serverUrl(); if(!u) throw new Error('nosrv');
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),12000);
+  try{const r=await fetch(u+'?action='+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data||{}),signal:c.signal});
+    return await r.json();}finally{clearTimeout(t);}
+}
+const TIME_SOURCES = [
+  {url:'https://worldtimeapi.org/api/timezone/Etc/UTC', get:j=>j.unixtime*1000},
+  {url:'https://timeapi.io/api/time/current/zone?timeZone=UTC', get:j=>Date.parse(String(j.dateTime).slice(0,19)+'Z')},
+  {url:'https://worldtimeapi.org/api/ip', get:j=>j.unixtime*1000}
+];
+/* ====================================================================== */
+
+const HOUR=36e5, DAY=864e5, GRACE=OFFLINE_GRACE_DAYS*DAY, CLOCK_TOL=6*HOUR;
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>(Math.round((+n||0)*100)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const p2=n=>String(n).padStart(2,'0');
+const dstr=ms=>{const d=new Date(ms);return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());};
+const tstr=ms=>{const d=new Date(ms);return p2(d.getMonth()+1)+'-'+p2(d.getDate())+' '+p2(d.getHours())+':'+p2(d.getMinutes());};
+const daysBetween=(a,b)=>Math.round((Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/DAY);
+
+/* ---------- تخزين ---------- */
+const Store=(function(){
+  const mem={}, dirty=new Set(); let busy=false, warned=false;
+  if(NATIVE){mem.psm_data=NATIVE.data||null; mem.psm_sys=NATIVE.sys||null;}
+  const ep={psm_data:'/api/data',psm_sys:'/api/sys'};
+  async function pump(){
+    if(busy)return; busy=true;
+    try{
+      while(dirty.size){
+        const k=dirty.values().next().value; dirty.delete(k);
+        const r=await fetch(ep[k]+'?t='+encodeURIComponent(NATIVE.token),{method:'POST',headers:{'Content-Type':'text/plain'},body:mem[k]});
+        if(!r.ok)throw new Error('save '+r.status);
+      }
+    }catch(e){ if(!warned){warned=true;alert('تعذر حفظ البيانات على القرص. تأكد أن البرنامج شغال وفيه مساحة على البارتيشن.');} }
+    finally{busy=false; if(dirty.size)pump();}
+  }
+  return {
+    get(k){ if(NATIVE)return mem[k]; try{return localStorage.getItem(k);}catch(e){return null;} },
+    set(k,v){ if(NATIVE){mem[k]=v;dirty.add(k);pump();} else localStorage.setItem(k,v); }
+  };
+})();
+
+/* ---------- ترخيص ---------- */
+function genDev(){const A='ABCDEFGHJKMNPQRSTUVWXYZ23456789';const r=crypto.getRandomValues(new Uint8Array(12));return Array.from(r,x=>A[x%A.length]).join('');}
+const fmtDev=d=>d.match(/.{4}/g).join('-');
+function loadSys(){let s=null;try{s=JSON.parse(Store.get('psm_sys'));}catch(e){}
+  s=s||{}; if(NATIVE)s.dev=NATIVE.dev; else if(!s.dev)s.dev=genDev();
+  s.lastSeen=s.lastSeen||0; s.lastSync=s.lastSync||0; s.trialStart=s.trialStart||0; s.lic=s.lic||'';
+  try{Store.set('psm_sys',JSON.stringify(s));}catch(e){} return s;}
+function saveSys(){try{Store.set('psm_sys',JSON.stringify(SYS));}catch(e){}}
+let SYS=loadSys(), LIC=null, ST=null, shown='', syncMsg='', BADCLOCK=false;
+
+const b64uToBytes=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return Uint8Array.from(atob(s),c=>c.charCodeAt(0));};
+async function verifyKey(key){
+  if(!PUBLIC_KEY) return {ok:false,msg:'المفتاح العام مش متظبط في التطبيق (PUBLIC_KEY).'};
+  if(!(window.crypto&&crypto.subtle)) return {ok:false,msg:'المتصفح ده مش بيدعم التشفير المطلوب. استخدم Chrome أو Edge حديث.'};
+  try{
+    const parts=String(key).trim().split('.');
+    if(parts.length!==2) return {ok:false,msg:'مفتاح غير صالح.'};
+    const pb=b64uToBytes(parts[0]), sb=b64uToBytes(parts[1]);
+    const pub=await crypto.subtle.importKey('jwk',PUBLIC_KEY,{name:'ECDSA',namedCurve:'P-256'},false,['verify']);
+    const ok=await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},pub,sb,pb);
+    if(!ok) return {ok:false,msg:'مفتاح التفعيل غير صحيح.'};
+    const f=new TextDecoder().decode(pb).split('|');
+    if(f[0]!==SYS.dev) return {ok:false,msg:'المفتاح ده متعمل لجهاز تاني.'};
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(f[1]||'')) return {ok:false,msg:'مفتاح غير صالح.'};
+    return {ok:true,lic:{exp:f[1],name:f[2]||'',plan:f[3]||''}};
+  }catch(e){return {ok:false,msg:'مفتاح غير صالح.'};}
+}
+async function fetchTime(s){
+  const c=new AbortController(), t=setTimeout(()=>c.abort(),8000);
+  try{const r=await fetch(s.url,{cache:'no-store',signal:c.signal}); if(!r.ok)return null;
+    const v=s.get(await r.json()); return Number.isFinite(v)?v:null;}
+  catch(e){return null;} finally{clearTimeout(t);}
+}
+// اختبار الاتصال والوقت (ومعاه قائمة الإيقاف لو متظبطة)
+async function sync(){
+  let n=null;
+  for(const s of TIME_SOURCES){n=await fetchTime(s); if(n)break;}
+  if(!n){syncMsg='مفيش اتصال بالإنترنت أو تعذر اختبار الوقت.';return false;}
+  const d=Date.now();
+  if(Math.abs(n-d)>CLOCK_TOL){BADCLOCK=true;syncMsg='ساعة الجهاز غير صحيحة. اضبط التاريخ والوقت على تلقائي.';return false;}
+  BADCLOCK=false;
+  SYS.lastSync=d; SYS.lastSeen=n; if(!SYS.trialStart)SYS.trialStart=n;
+  if(REVOKE_URL){
+    try{const r=await fetch(REVOKE_URL+(REVOKE_URL.includes('?')?'&':'?')+'t='+Date.now(),{cache:'no-store'}); if(r.ok){const j=await r.json(); const nz=x=>String(x).replace(/[^A-Za-z0-9]/g,'').toUpperCase(); SYS.revoked=(j.revoked||[]).map(nz).includes(nz(SYS.dev));}}catch(e){}
+  }
+  try{ // سيرفر التفعيل: إيقاف/تجديد تلقائي
+    const sr=await serverCall('status',{dev:SYS.dev,center:CENTER});
+    if(sr&&sr.ok&&sr.known){
+      SYS.revoked=!!sr.revoked;
+      if(sr.key&&!sr.revoked){const v=await verifyKey(sr.key); if(v.ok&&(!LIC||v.lic.exp>=LIC.exp)){LIC=v.lic;SYS.lic=sr.key;}}
+    }
+  }catch(e){}
+  syncMsg=''; saveSys(); return true;
+}
+function computeStatus(){
+  const d=Date.now();
+  if(!SYS.lastSync) return {s:'lock',why:'first'};
+  if(BADCLOCK || SYS.lastSeen>d+HOUR) return {s:'lock',why:'clock'};
+  if(GRACE && d-SYS.lastSync>GRACE) return {s:'lock',why:'online'};
+  if(SYS.revoked) return {s:'lock',why:'revoked'};
+  const now=Math.max(d,SYS.lastSeen);
+  if(LIC){const left=daysBetween(dstr(now),LIC.exp); if(left>=0) return {s:'ok',left,trial:false};}
+  const tl=TRIAL_DAYS-Math.floor((now-SYS.trialStart)/DAY);
+  if(!LIC&&tl>0) return {s:'ok',left:tl,trial:true};
+  return {s:'lock',why:LIC?'expired':'trialEnd'};
+}
+async function activate(key,fromLock){
+  key=String(key||'').trim();
+  if(key&&!key.includes('.')){ // كود تفعيل قصير: بنطلب المفتاح من السيرفر
+    let sr; try{sr=await serverCall('activate',{code:key,dev:SYS.dev,center:CENTER});}catch(e){return 'مفيش اتصال بسيرفر التفعيل. اتأكد من النت وجرب تاني.';}
+    if(!sr||!sr.ok) return (sr&&sr.error)||'تعذر التفعيل.';
+    key=sr.key;
+  }
+  const r=await verifyKey(key);
+  if(!r.ok) return r.msg;
+  if(dstr(Math.max(Date.now(),SYS.lastSeen))>r.lic.exp) return 'المفتاح ده منتهي بالفعل.';
+  if(LIC&&LIC.exp>r.lic.exp) return 'عندك اشتراك أطول من المفتاح ده.';
+  LIC=r.lic; SYS.lic=key.trim(); saveSys(); return '';
+}
+async function refresh(){
+  ST=computeStatus();
+  if(ST.s==='ok'){ if(shown==='app') renderNav(); else {shown='app';render();} }
+  else {shown='lock';renderLock();}
+}
+async function cycle(){ await sync(); refresh(); }
+
+/* ---------- شاشة القفل ---------- */
+function renderLock(){
+  const w=ST.why, exp=LIC?LIC.exp:'';
+  const msg={
+    first:'لازم تفتح التطبيق وأنت متصل بالإنترنت أول مرة عشان تبدأ.',
+    online:'مر أكتر من '+OFFLINE_GRACE_DAYS+' أيام من غير ما التطبيق يتحقق من الاشتراك. اتصل بالإنترنت وجرّب تاني.',
+    clock:'ساعة الجهاز غير صحيحة'+(SYS.lastSeen?' (آخر وقت سجّله البرنامج: '+tstr(SYS.lastSeen)+')':'')+'. اضبط التاريخ والوقت على تلقائي ثم جرّب تاني.',
+    revoked:'تم إيقاف الترخيص على الجهاز ده. تواصل معنا.',
+    trialEnd:'انتهت التجربة المجانية. فعّل اشتراكك للمتابعة.',
+    expired:'انتهى اشتراكك بتاريخ '+exp+'. جدّد للمتابعة (بياناتك محفوظة).'
+  }[w];
+  const needKey=(w==='trialEnd'||w==='expired');
+  $('#app').innerHTML=`<div class="center"><div class="box">
+  <h2 style="margin:0;text-align:center">🎮 ${esc(TITLE)}</h2>${CENTER?`<div class="muted" style="text-align:center">${esc(CENTER)}</div>`:''}
+  <div>${esc(msg)}</div>${syncMsg?`<div class="e">${esc(syncMsg)}</div>`:''}
+  <button onclick="retry()">إعادة اختبار الاتصال</button>
+  ${needKey?`<div class="muted">رمز جهازك (ابعته لنا عشان نصدر لك المفتاح):</div>
+  <div class="dev" id="devid">${fmtDev(SYS.dev)}</div>
+  <button class="gray" onclick="copyText('${fmtDev(SYS.dev)}')">نسخ الرمز</button>
+  <textarea id="keybox" placeholder="اكتب كود التفعيل هنا"></textarea>
+  <div class="e" id="keyerr"></div>
+  <button class="green" onclick="doActivate()">تفعيل</button>`:''}
+  <div class="muted" style="text-align:center">للاشتراك والتفعيل تواصل معنا:</div>${contactHtml()}
+  </div></div>`;
+}
+async function retry(){const b=document.querySelector('.box button');if(b){b.disabled=true;b.textContent='جاري الاختبار...';}await cycle();}
+async function doActivate(){
+  const e=await activate($('#keybox').value);
+  if(e){$('#keyerr').textContent=e;return;}
+  shown=''; flashMsg='تم تفعيل الاشتراك بنجاح ✅'; refresh();
+}
+function waNum(){let n=String(SUPPORT).replace(/\D/g,'');if(n.startsWith('00'))n=n.slice(2);else if(n.startsWith('0'))n='20'+n.slice(1);return n;}
+function contactHtml(){
+  if(!SUPPORT)return '';
+  const msg=encodeURIComponent('أريد تفعيل/تجديد اشتراك '+(CENTER||TITLE)+'.\nرمز جهازي: '+fmtDev(SYS.dev));
+  return `<div class="row" style="justify-content:center"><a class="tag" style="padding:10px 16px;background:#16a34a" target="_blank" rel="noopener" href="https://wa.me/${waNum()}?text=${msg}">واتساب ${esc(SUPPORT)}</a><a class="tag" style="padding:10px 16px;background:#0284c7" href="tel:${esc(SUPPORT)}">اتصال</a></div>`;
+}
+function copyText(t){try{navigator.clipboard.writeText(t);}catch(e){const i=document.createElement('textarea');i.value=t;document.body.appendChild(i);i.select();document.execCommand('copy');i.remove();} }
+
+/* ---------- البيانات ---------- */
+const defaults=()=>({shop:'',seq:1,devices:[],products:[],sessions:[],expenses:[]});
+function loadData(){try{const r=JSON.parse(Store.get('psm_data')); if(r&&typeof r==='object')return Object.assign(defaults(),r);}catch(e){} return defaults();}
+let D=loadData();
+function save(){try{Store.set('psm_data',JSON.stringify(D));}catch(e){alert('مساحة التخزين ممتلئة! خد نسخة احتياطية من الإعدادات.');}}
+const nid=()=>D.seq++;
+let tab='devices', flashMsg='', R={from:dstr(Date.now()),to:dstr(Date.now())};
+const TYPES=['PS3','PS4','PS5'];
+
+function go(t){tab=t;render();return false;}
+function toast(m){flashMsg=m;}
+function renderNav(){
+  const n=$('#nav'); if(!n)return;
+  const L=[['devices','الأجهزة'],['products','المنتجات'],['manage','إدارة الأجهزة'],['reports','التقارير'],['settings','الإعدادات']];
+  let w='';
+  if(ST&&ST.trial) w=`<div class="flash warn">تجربة مجانية: باقي ${ST.left} يوم. فعّل اشتراكك من الإعدادات.</div>`;
+  else if(ST&&ST.left<=14) w=`<div class="flash warn">اشتراكك ينتهي ${ST.left===0?'النهارده':'بعد '+ST.left+' يوم'}. جدّد من الإعدادات.</div>`;
+  n.innerHTML=`<b>🎮 ${esc(D.shop||TITLE)}</b>`+L.map(x=>`<a class="${tab===x[0]?'on':''}" onclick="go('${x[0]}')">${x[1]}</a>`).join('');
+  const b=$('#banner'); if(b)b.innerHTML=w;
+}
+function render(){
+  $('#app').innerHTML='<nav id="nav"></nav><main><div id="banner"></div><div id="fl"></div><div id="view"></div></main>';
+  renderNav();
+  if(flashMsg){$('#fl').innerHTML=`<div class="flash">${esc(flashMsg)}</div>`;flashMsg='';}
+  $('#view').innerHTML=({devices:vDevices,products:vProducts,manage:vManage,reports:vReports,settings:vSettings})[tab]();
+  tick();
+}
+
+/* ---------- الأجهزة (الشاشة الرئيسية) ---------- */
+function vDevices(){
+  const devs=D.devices.filter(d=>d.active);
+  const stock=D.products.filter(p=>p.active&&p.stock>0);
+  const opts=stock.map(p=>`<option value="${p.id}">${esc(p.name)} - ${money(p.price)} (${p.stock})</option>`).join('');
+  let h='';
+  if(!devs.length) h+=`<div class="card">لسه مفيش أجهزة. <a href="#" style="color:#38bdf8" onclick="return go('manage')">أضف أجهزتك من هنا</a> وحدد سعر الساعة لكل جهاز.</div>`;
+  h+='<div class="grid">';
+  for(const d of devs){
+    const s=D.sessions.find(x=>x.devId===d.id&&!x.end);
+    if(!s){
+      h+=`<div class="card free"><h3><span>${esc(d.name)}</span><span class="tag">${esc(d.type)} · فاضي</span></h3>
+      <div class="muted">فردي ${money(d.rs)} / مالتي ${money(d.rm)} في الساعة</div>
+      <form class="row" onsubmit="return A.start(this,${d.id})"><input name="customer" placeholder="اسم العميل (اختياري)">
+      <select name="mode"><option value="single">فردي</option><option value="multi">مالتي (2+)</option></select><button class="green">ابدأ</button></form></div>`;
+    } else {
+      const isum=s.items.reduce((a,i)=>a+i.qty*i.price,0);
+      h+=`<div class="card busy"><h3><span>${esc(d.name)}</span><span class="tag">${esc(d.type)} · شغال</span></h3>
+      <div class="muted">${s.mode==='multi'?'مالتي':'فردي'} · ${money(s.rate)} في الساعة${s.customer?' · '+esc(s.customer):''}</div>
+      <div class="timer" data-start="${s.start}" data-rate="${s.rate}" data-id="${s.id}">00:00:00</div>
+      <div class="cost">تكلفة الوقت: <b id="c${s.id}">0</b> جنيه</div>
+      ${s.items.length?`<ul class="items">${s.items.map(i=>`<li>${esc(i.name)} × ${i.qty} = ${money(i.qty*i.price)}</li>`).join('')}<li><b>إجمالي المشروبات: ${money(isum)}</b></li></ul>`:''}
+      ${stock.length?`<form class="row" onsubmit="return A.addItem(this,${s.id})"><select name="pid">${opts}</select><input name="qty" type="number" min="1" value="1" style="max-width:70px"><button class="gray">إضافة</button></form>`:''}
+      <form class="row" onsubmit="return A.stop(this,${s.id})"><input name="disc" type="number" min="0" step="0.5" placeholder="خصم (جنيه)"><button class="red">إنهاء وحساب</button></form>
+      <button class="gray" style="font-size:13px;padding:5px 10px" onclick="A.cancel(${s.id})">إلغاء الجلسة</button></div>`;
+    }
+  }
+  h+='</div>';
+  if(stock.length) h+=`<h2>بيع سريع (بدون جهاز)</h2><form class="row" onsubmit="return A.quick(this)"><select name="pid">${opts}</select><input name="qty" type="number" min="1" value="1" style="max-width:80px"><button class="green">بيع</button></form>`;
+  return h;
+}
+function tick(){
+  const pad=n=>String(n).padStart(2,'0'), now=Date.now();
+  document.querySelectorAll('.timer[data-start]').forEach(el=>{
+    const s=Math.max(0,Math.floor((now-Number(el.dataset.start))/1000));
+    el.textContent=pad(Math.floor(s/3600))+':'+pad(Math.floor(s%3600/60))+':'+pad(s%60);
+    const min=Math.max(1,Math.ceil(s/60)), c=document.getElementById('c'+el.dataset.id);
+    if(c)c.textContent=Math.ceil(min*Number(el.dataset.rate)/60);
+  });
+}
+setInterval(tick,1000);
+setInterval(()=>{const d=Date.now(); if(SYS.lastSeen<=d+HOUR&&d>SYS.lastSeen){SYS.lastSeen=d;saveSys();} if(shown==='app'){const s=computeStatus(); if(s.s!=='ok')refresh();}},30000);
+
+/* ---------- المنتجات ---------- */
+function vProducts(){
+  const rows=D.products.filter(p=>p.active).sort((a,b)=>a.name.localeCompare(b.name,'ar'));
+  return `<h2>إضافة منتج</h2><form class="row" onsubmit="return A.pAdd(this)"><input name="name" placeholder="اسم المنتج" required>
+  <input name="price" type="number" step="0.5" min="0" placeholder="السعر" required><input name="stock" type="number" min="0" placeholder="الكمية" required><button class="green">إضافة</button></form>
+  <h2>المنتجات (${rows.length})</h2><div class="wrap"><table><tr><th>المنتج</th><th>السعر</th><th>الكمية</th><th></th></tr>
+  ${rows.map(p=>`<tr><td>${esc(p.name)}</td><td>${money(p.price)}</td><td style="${p.stock<=3?'color:#fca5a5':''}">${p.stock}</td>
+  <td style="white-space:nowrap"><button onclick="A.pEdit(${p.id})">تعديل</button> <button class="red" onclick="A.pDel(${p.id})">حذف</button></td></tr>`).join('')||'<tr><td colspan="4" class="muted">لسه مفيش منتجات.</td></tr>'}</table></div>`;
+}
+/* ---------- إدارة الأجهزة ---------- */
+function vManage(){
+  const ty=sel=>TYPES.map(t=>`<option ${sel===t?'selected':''}>${t}</option>`).join('');
+  const rows=D.devices.filter(d=>!d.deleted);
+  return `<h2>إضافة جهاز</h2><form class="row" onsubmit="return A.dAdd(this)"><input name="name" placeholder="اسم الجهاز (مثلاً PS5 - 1)" required>
+  <select name="type">${ty('PS4')}</select><input name="rs" type="number" step="0.5" min="0" placeholder="سعر الساعة فردي" required><input name="rm" type="number" step="0.5" min="0" placeholder="سعر الساعة مالتي" required><button class="green">إضافة</button></form>
+  <h2>الأجهزة (${rows.length})</h2><div class="wrap"><table><tr><th>الجهاز</th><th>النوع</th><th>فردي</th><th>مالتي</th><th>الحالة</th><th></th></tr>
+  ${rows.map(d=>`<tr style="${d.active?'':'opacity:.55'}"><td>${esc(d.name)}</td><td>${esc(d.type)}</td><td>${money(d.rs)}</td><td>${money(d.rm)}</td><td>${d.active?'شغال':'موقوف'}</td>
+  <td style="white-space:nowrap"><button onclick="A.dEdit(${d.id})">تعديل</button> <button class="red" onclick="A.dDel(${d.id})">حذف</button></td></tr>`).join('')||'<tr><td colspan="6" class="muted">لسه مفيش أجهزة.</td></tr>'}</table></div>`;
+}
+/* ---------- نافذة التعديل ---------- */
+function closeModal(){const m=document.getElementById('modal');if(m)m.remove();}
+function modal(title,html,onsubmit){
+  closeModal();
+  const m=document.createElement('div');m.className='modal';m.id='modal';
+  m.innerHTML=`<form class="box" style="max-width:420px"><h2 style="margin:0">${title}</h2>${html}<div class="row"><button class="green">حفظ</button><button type="button" class="gray" onclick="closeModal()">إلغاء</button></div></form>`;
+  m.querySelector('form').onsubmit=e=>{e.preventDefault();if(onsubmit(e.target)!==false)closeModal();};
+  document.body.appendChild(m);const i=m.querySelector('input');if(i)i.focus();
+}
+/* ---------- التقارير ---------- */
+function setRange(a,b){R.from=a;R.to=b;render();return false;}
+function vReports(){
+  const a=new Date(R.from+'T00:00:00').getTime(), b=new Date(R.to+'T23:59:59.999').getTime();
+  const S=D.sessions.filter(s=>s.end&&s.end>=a&&s.end<=b);
+  const sum=k=>S.reduce((x,s)=>x+s[k],0);
+  const E=D.expenses.filter(e=>e.at>=a&&e.at<=b), exp=E.reduce((x,e)=>x+e.amount,0);
+  const by={}; S.forEach(s=>{const k=s.devId||0;(by[k]=by[k]||{n:0,t:0,i:0,tot:0});const o=by[k];o.n++;o.t+=s.timeCost;o.i+=s.itemsCost;o.tot+=s.total;});
+  const dn=id=>id?(D.devices.find(d=>d.id==id)||{name:'جهاز محذوف'}).name:'بيع سريع';
+  const tp={}; S.forEach(s=>s.items.forEach(i=>{(tp[i.name]=tp[i.name]||{q:0,t:0});tp[i.name].q+=i.qty;tp[i.name].t+=i.qty*i.price;}));
+  const t0=dstr(Date.now());
+  return `<form class="row" onsubmit="return setRange(this.from.value,this.to.value)"><input type="date" name="from" value="${R.from}"><input type="date" name="to" value="${R.to}"><button>عرض</button>
+  <a class="tag" onclick="setRange('${t0}','${t0}')">اليوم</a><a class="tag" onclick="setRange('${dstr(Date.now()-6*DAY)}','${t0}')">آخر 7 أيام</a><a class="tag" onclick="setRange('${t0.slice(0,8)}01','${t0}')">الشهر ده</a></form>
+  <div class="stats"><div class="stat">الإيراد<b>${money(sum('total'))}</b></div><div class="stat">من الوقت<b>${money(sum('timeCost'))}</b></div><div class="stat">من المشروبات<b>${money(sum('itemsCost'))}</b></div>
+  <div class="stat">المصروفات<b>${money(exp)}</b></div><div class="stat">الصافي<b>${money(sum('total')-exp)}</b></div><div class="stat">عدد الجلسات<b>${S.length}</b></div></div>
+  <h2>حسب الجهاز</h2><div class="wrap"><table><tr><th>الجهاز</th><th>جلسات</th><th>وقت</th><th>مشروبات</th><th>الإجمالي</th></tr>
+  ${Object.keys(by).sort((x,y)=>by[y].tot-by[x].tot).map(k=>`<tr><td>${esc(dn(+k))}</td><td>${by[k].n}</td><td>${money(by[k].t)}</td><td>${money(by[k].i)}</td><td>${money(by[k].tot)}</td></tr>`).join('')}</table></div>
+  <h2>الأكثر مبيعًا</h2><div class="wrap"><table><tr><th>المنتج</th><th>الكمية</th><th>القيمة</th></tr>
+  ${Object.keys(tp).sort((x,y)=>tp[y].q-tp[x].q).slice(0,10).map(k=>`<tr><td>${esc(k)}</td><td>${tp[k].q}</td><td>${money(tp[k].t)}</td></tr>`).join('')}</table></div>
+  <h2>المصروفات</h2><form class="row" onsubmit="return A.eAdd(this)"><input name="title" placeholder="البند (كهرباء، إيجار...)" required><input name="amount" type="number" step="0.5" min="0" placeholder="المبلغ" required><button class="green">تسجيل</button></form>
+  ${E.map(x=>`<div class="row"><span style="flex:2">${esc(x.title)} <span class="muted">${tstr(x.at)}</span></span><b>${money(x.amount)}</b><button class="red" style="padding:4px 10px" onclick="A.eDel(${x.id})">×</button></div>`).join('')}
+  <h2>آخر الجلسات</h2><div class="wrap"><table><tr><th>الجهاز</th><th>النوع</th><th>من</th><th>إلى</th><th>وقت</th><th>مشروبات</th><th>خصم</th><th>الإجمالي</th><th></th></tr>
+  ${S.slice().sort((x,y)=>y.end-x.end).slice(0,50).map(s=>`<tr><td>${esc(dn(s.devId))}</td><td>${s.devId?(s.mode==='multi'?'مالتي':'فردي'):'-'}</td><td>${tstr(s.start)}</td><td>${tstr(s.end)}</td><td>${money(s.timeCost)}</td><td>${money(s.itemsCost)}</td><td>${money(s.discount)}</td><td><b>${money(s.total)}</b></td><td><button class="red" style="padding:4px 10px" onclick="A.sDel(${s.id})">حذف</button></td></tr>`).join('')}</table></div>`;
+}
+/* ---------- الإعدادات والاشتراك ---------- */
+function vSettings(){
+  const st=computeStatus();
+  const plan=LIC?`اشتراك مدفوع · ينتهي ${esc(LIC.exp)} (باقي ${st.left!=null?st.left:'-'} يوم)${LIC.name?' · '+esc(LIC.name):''}`:`تجربة مجانية${st.trial?' · باقي '+st.left+' يوم':''}`;
+  return `<h2>بيانات المحل</h2><form class="row" onsubmit="return A.shop(this)"><input name="shop" placeholder="اسم المحل" value="${esc(D.shop)}"><button>حفظ</button></form>
+  <h2>الاشتراك</h2><div class="card"><div>${plan}</div>
+  <div class="muted" style="margin:8px 0">آخر اختبار ناجح للاتصال: ${SYS.lastSync?tstr(SYS.lastSync):'-'}</div>
+  ${SYS.lastSync&&Date.now()-SYS.lastSync>2*DAY?'<div class="muted" style="color:#fcd34d">الاتصال بالنت مقطوع من فترة: البرنامج بيحسب المدة المتبقية من ساعة الجهاز لحد ما الاتصال يرجع.</div>':''}<div class="muted">رمز جهازك (ابعته لنا لإصدار أو تجديد المفتاح):</div><div class="dev">${fmtDev(SYS.dev)}</div>
+  <div class="row"><button class="gray" onclick="copyText('${fmtDev(SYS.dev)}')">نسخ الرمز</button><button class="gray" onclick="A.recheck(this)">اختبار الاتصال الآن</button></div>
+  <textarea id="keybox" placeholder="اكتب كود التفعيل أو التجديد هنا"></textarea><div class="e" id="keyerr"></div><button class="green" onclick="A.renew()">تفعيل / تجديد</button>
+  <div class="muted" style="margin-top:8px;text-align:center">للتواصل والتجديد:</div>${contactHtml()}</div>
+  ${NATIVE?`<h2>مكان البيانات</h2><div class="card"><div class="muted" style="direction:ltr;text-align:left">${esc(NATIVE.dataPath)}</div><div class="muted">معرّف البارتيشن: ${esc(NATIVE.vol)}. البيانات محفوظة على البارتيشن ده، وفيه نسخة احتياطية تلقائية كل يوم في فولدر backups جنبها. الاشتراك مربوط بالبارتيشن.</div></div>`:''}<h2>نسخة احتياطية</h2><div class="card"><div class="muted">البيانات محفوظة على الجهاز ده فقط. خد نسخة احتياطية بشكل دوري، وقبل ما تمسح بيانات المتصفح أو تغيّر الجهاز.</div>
+  <div class="row"><button onclick="A.export()">تنزيل نسخة احتياطية</button><button class="gray" onclick="A.exportCopy()">نسخ البيانات (نص)</button>
+  <label class="tag" style="padding:9px 14px">استرجاع من ملف<input type="file" accept=".json,application/json" style="display:none" onchange="A.import(this)"></label></div></div>`;
+}
+
+/* ---------- الإجراءات ---------- */
+const A={
+  start(f,id){const dv=D.devices.find(d=>d.id===id); if(!dv||D.sessions.some(s=>s.devId===id&&!s.end))return false;
+    const m=f.mode.value==='multi'?'multi':'single';
+    D.sessions.push({id:nid(),devId:id,mode:m,rate:m==='multi'?dv.rm:dv.rs,customer:f.customer.value.trim().slice(0,100),start:Date.now(),end:null,timeCost:0,itemsCost:0,discount:0,total:0,items:[]});
+    save();render();return false;},
+  addItem(f,sid){const s=D.sessions.find(x=>x.id===sid&&!x.end),p=D.products.find(x=>x.id==f.pid.value&&x.active),q=Math.max(1,Math.min(99,parseInt(f.qty.value)||1));
+    if(!s||!p)return false; if(p.stock<q){toast('المخزون مش كفاية.');render();return false;}
+    p.stock-=q; s.items.push({pid:p.id,name:p.name,qty:q,price:p.price}); save();render();return false;},
+  stop(f,sid){const s=D.sessions.find(x=>x.id===sid&&!x.end); if(!s)return false; if(!confirm('إنهاء الجلسة وحساب الفاتورة؟'))return false;
+    const now=Date.now(),min=Math.max(1,Math.ceil((now-s.start)/60000)),tc=Math.ceil(min*s.rate/60),ic=s.items.reduce((a,i)=>a+i.qty*i.price,0);
+    const disc=Math.max(0,Math.min(parseFloat(f.disc.value)||0,tc+ic));
+    Object.assign(s,{end:now,timeCost:tc,itemsCost:ic,discount:disc,total:tc+ic-disc});
+    toast(`تم إنهاء الجلسة. الوقت ${money(tc)} + المشروبات ${money(ic)} - خصم ${money(disc)} = الإجمالي ${money(s.total)} جنيه`);save();render();return false;},
+  cancel(sid){const s=D.sessions.find(x=>x.id===sid&&!x.end); if(!s||!confirm('إلغاء الجلسة بالكامل (بدأت بالغلط)؟'))return;
+    s.items.forEach(i=>{const p=D.products.find(x=>x.id===i.pid); if(p)p.stock+=i.qty;});
+    D.sessions=D.sessions.filter(x=>x.id!==sid); toast('تم إلغاء الجلسة وإرجاع المخزون.');save();render();},
+  quick(f){const p=D.products.find(x=>x.id==f.pid.value&&x.active),q=Math.max(1,Math.min(99,parseInt(f.qty.value)||1)); if(!p)return false;
+    if(p.stock<q){toast('المخزون مش كفاية.');render();return false;}
+    p.stock-=q;const t=p.price*q,n=Date.now();
+    D.sessions.push({id:nid(),devId:null,mode:'single',rate:0,customer:'',start:n,end:n,timeCost:0,itemsCost:t,discount:0,total:t,items:[{pid:p.id,name:p.name,qty:q,price:p.price}]});
+    toast(`تم البيع: ${p.name} × ${q} = ${money(t)} جنيه`);save();render();return false;},
+  pAdd(f){D.products.push({id:nid(),name:f.name.value.trim().slice(0,80),price:Math.max(0,+f.price.value||0),stock:Math.max(0,parseInt(f.stock.value)||0),active:true});toast('تمت إضافة المنتج.');save();render();return false;},
+  pSave(f,id){const p=D.products.find(x=>x.id===id);if(p){p.name=f.name.value.trim().slice(0,80);p.price=Math.max(0,+f.price.value||0);p.stock=Math.max(0,parseInt(f.stock.value)||0);toast('تم الحفظ.');save();render();}return false;},
+  pDel(id){const p=D.products.find(x=>x.id===id);if(p&&confirm('حذف المنتج؟')){p.active=false;save();render();}},
+  dAdd(f){D.devices.push({id:nid(),name:f.name.value.trim().slice(0,60),type:f.type.value,rs:Math.max(0,+f.rs.value||0),rm:Math.max(0,+f.rm.value||0),active:true});toast('تمت إضافة الجهاز.');save();render();return false;},
+  dSave(f,id){const d=D.devices.find(x=>x.id===id);if(!d)return false;const act=f.active.checked;
+    if(!act&&D.sessions.some(s=>s.devId===id&&!s.end)){toast('الجهاز عليه جلسة شغالة. أنهيها الأول قبل ما توقفه.');render();return false;}
+    Object.assign(d,{name:f.name.value.trim().slice(0,60),type:f.type.value,rs:Math.max(0,+f.rs.value||0),rm:Math.max(0,+f.rm.value||0),active:act});toast('تم الحفظ.');save();render();return false;},
+  eAdd(f){const a=+f.amount.value;if(a>0){D.expenses.push({id:nid(),title:f.title.value.trim().slice(0,120),amount:a,at:Date.now()});toast('تم تسجيل المصروف.');save();render();}return false;},
+  eDel(id){if(confirm('حذف المصروف؟')){D.expenses=D.expenses.filter(x=>x.id!==id);save();render();}},
+  shop(f){D.shop=f.shop.value.trim().slice(0,100);toast('تم الحفظ.');save();render();return false;},
+  async renew(){const e=await activate($('#keybox').value); if(e){$('#keyerr').textContent=e;return;} toast('تم تفعيل الاشتراك بنجاح ✅'); await refresh(); render();},
+  async recheck(b){b.disabled=true;b.textContent='جاري الاختبار...';const ok=await sync();refresh();toast(ok?'تم اختبار الاتصال بنجاح ✅':syncMsg);render();},
+  export(){const b=new Blob([JSON.stringify(D)],{type:'application/json'});const fn='ps-backup-'+dstr(Date.now())+'.json';try{const f=new File([b],fn,{type:'application/json'});if(navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f]}).catch(()=>{});return;}}catch(e){}const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=fn;document.body.appendChild(a);a.click();a.remove();},
+  exportCopy(){copyText(JSON.stringify(D));toast('تم نسخ البيانات. الصقها في ملف نصي واحفظه.');render();},
+  import(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const o=JSON.parse(r.result);
+    if(!['devices','products','sessions','expenses'].every(k=>Array.isArray(o[k])))throw 0;
+    if(!confirm('هيتم استبدال كل البيانات الحالية بالنسخة دي. متأكد؟'))return;
+    D=Object.assign(defaults(),o);save();toast('تم استرجاع البيانات.');render();}catch(e){alert('الملف ده مش نسخة احتياطية صالحة.');}};r.readAsText(f);}
+};
+
+
+/* ---------- تعديل وحذف ---------- */
+const fld=(label,inner)=>`<label class="muted">${label}${inner}</label>`;
+Object.assign(A,{
+  dEdit(id){const d=D.devices.find(x=>x.id===id);if(!d)return;
+    modal('تعديل جهاز',
+      fld('الاسم',`<input name="name" value="${esc(d.name)}" required style="width:100%">`)+
+      fld('النوع',`<select name="type" style="width:100%">${TYPES.map(t=>`<option ${d.type===t?'selected':''}>${t}</option>`).join('')}</select>`)+
+      fld('سعر الساعة فردي',`<input name="rs" type="number" step="0.5" min="0" value="${d.rs}" required style="width:100%">`)+
+      fld('سعر الساعة مالتي',`<input name="rm" type="number" step="0.5" min="0" value="${d.rm}" required style="width:100%">`)+
+      `<label class="muted"><input type="checkbox" name="active" ${d.active?'checked':''}> شغال (يظهر في شاشة الأجهزة)</label>`,
+      f=>{const act=f.active.checked;
+        if(!act&&D.sessions.some(s=>s.devId===id&&!s.end)){alert('الجهاز عليه جلسة شغالة. أنهيها الأول قبل ما توقفه.');return false;}
+        Object.assign(d,{name:f.name.value.trim().slice(0,60),type:f.type.value,rs:Math.max(0,+f.rs.value||0),rm:Math.max(0,+f.rm.value||0),active:act});
+        toast('تم تعديل الجهاز.');save();render();});},
+  dDel(id){const d=D.devices.find(x=>x.id===id);if(!d)return;
+    if(D.sessions.some(s=>s.devId===id&&!s.end)){alert('الجهاز عليه جلسة شغالة. أنهيها الأول.');return;}
+    if(!confirm('حذف الجهاز "'+d.name+'"؟\nفواتيره القديمة هتفضل ظاهرة في التقارير.'))return;
+    d.deleted=true;d.active=false;toast('تم حذف الجهاز.');save();render();},
+  pEdit(id){const p=D.products.find(x=>x.id===id);if(!p)return;
+    modal('تعديل منتج',
+      fld('الاسم',`<input name="name" value="${esc(p.name)}" required style="width:100%">`)+
+      fld('السعر',`<input name="price" type="number" step="0.5" min="0" value="${p.price}" required style="width:100%">`)+
+      fld('الكمية في المخزون',`<input name="stock" type="number" min="0" value="${p.stock}" required style="width:100%">`),
+      f=>{Object.assign(p,{name:f.name.value.trim().slice(0,80),price:Math.max(0,+f.price.value||0),stock:Math.max(0,parseInt(f.stock.value)||0)});
+        toast('تم تعديل المنتج.');save();render();});},
+  pDel(id){const p=D.products.find(x=>x.id===id);if(!p)return;
+    if(!confirm('حذف المنتج "'+p.name+'"؟\nمبيعاته القديمة هتفضل في التقارير.'))return;
+    p.active=false;toast('تم حذف المنتج.');save();render();},
+  sDel(id){const s=D.sessions.find(x=>x.id===id&&x.end);if(!s)return;
+    if(!confirm('حذف الفاتورة دي نهائيًا من التقارير؟'))return;
+    if(s.items.length&&confirm('إرجاع كميات المشروبات للمخزون؟'))s.items.forEach(i=>{const p=D.products.find(x=>x.id===i.pid);if(p)p.stock+=i.qty;});
+    D.sessions=D.sessions.filter(x=>x.id!==id);toast('تم حذف الفاتورة.');save();render();}
+});
+
+/* ---------- تشغيل ---------- */
+(async function boot(){
+  document.title=(CENTER?CENTER+' - ':'')+TITLE;
+  if(NATIVE)setInterval(()=>{fetch('/api/ping?t='+encodeURIComponent(NATIVE.token),{method:'POST'}).catch(()=>{});},20000);
+  $('#app').innerHTML='<div class="center"><div class="box">جاري التحقق من الاشتراك...</div></div>';
+  try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}
+  if(SYS.lic){const r=await verifyKey(SYS.lic); LIC=r.ok?r.lic:null;}
+  await sync(); refresh();
+  setInterval(cycle,CHECK_EVERY_HOURS*HOUR);
+  window.addEventListener('online',cycle);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-SYS.lastSync>HOUR)cycle();});
+})();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
