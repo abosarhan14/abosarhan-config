@@ -93,6 +93,7 @@ form.row .step input{flex:none;min-width:0;width:56px;text-align:center}
 .bill{background:#0f172a;border-radius:10px;padding:8px;text-align:center;font-size:18px;margin:8px 0}.bill b{font-size:24px;color:#fbbf24}
 body.light .tile{background:#fff;border-color:#cbd5e1}body.light .tile.busy{border-color:#f59e0b}body.light .tile.free{border-color:#22c55e}
 body.light .bill{background:#e2e8f0}body.light .bill b{color:#b45309}
+body.viewer form:not(.keep),body.viewer .card button:not(.keep),body.viewer table button,body.viewer .step{display:none!important}
 </style>
 </head>
 <body>
@@ -175,6 +176,7 @@ function loadSys(){let s=null;try{s=JSON.parse(Store.get('psm_sys'));}catch(e){}
   try{Store.set('psm_sys',JSON.stringify(s));}catch(e){} return s;}
 function saveSys(){try{Store.set('psm_sys',JSON.stringify(SYS));}catch(e){}}
 function applyTheme(){const l=(SYS&&SYS.theme)==='light';document.body.classList.toggle('light',l);const m=document.querySelector('meta[name=theme-color]');if(m)m.content=l?'#ffffff':'#1e293b';}
+let SKEW=0,VIEWER=null;
 let SYS=loadSys(), LIC=null, ST=null, shown='', syncMsg='', BADCLOCK=false;
 
 const b64uToBytes=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return Uint8Array.from(atob(s),c=>c.charCodeAt(0));};
@@ -296,7 +298,7 @@ function copyText(t){try{navigator.clipboard.writeText(t);}catch(e){const i=docu
 const defaults=()=>({shop:'',seq:1,devices:[],products:[],sessions:[],expenses:[]});
 function loadData(){try{const r=JSON.parse(Store.get('psm_data')); if(r&&typeof r==='object')return Object.assign(defaults(),r);}catch(e){} return defaults();}
 let D=loadData();
-function save(){try{Store.set('psm_data',JSON.stringify(D));}catch(e){alert('مساحة التخزين ممتلئة! خد نسخة احتياطية من الإعدادات.');}}
+function save(){if(VIEWER)return;try{Store.set('psm_data',JSON.stringify(D));}catch(e){alert('مساحة التخزين ممتلئة! خد نسخة احتياطية من الإعدادات.');}try{pushSnap();}catch(e){}}
 const nid=()=>D.seq++;
 let tab='devices', openDev=null, lastBill=null, flashMsg='', R={from:dstr(Date.now()),to:dstr(Date.now())};
 const TYPES=['PS3','PS4','PS5'];
@@ -310,6 +312,7 @@ function renderNav(){
   if(ST&&ST.trial) w=`<div class="flash warn">تجربة مجانية: باقي ${ST.left} يوم. فعّل اشتراكك من الإعدادات.</div>`;
   else if(ST&&ST.left<=14) w=`<div class="flash warn">اشتراكك ينتهي ${ST.left===0?'النهارده':'بعد '+ST.left+' يوم'}. جدّد من الإعدادات.</div>`;
   n.innerHTML=`<b>🎮 ${esc(D.shop||TITLE)}</b>`+L.map(x=>`<a class="${tab===x[0]?'on':''}" onclick="go('${x[0]}')">${x[1]}</a>`).join('');
+  if(VIEWER)w=vBanner();
   const b=$('#banner'); if(b)b.innerHTML=w;
 }
 function render(){
@@ -390,7 +393,7 @@ function devPage(d,stock,opts){
       <button class="gray" style="font-size:13px;padding:5px 10px" onclick="A.cancel(${s.id})">إلغاء الجلسة</button></div></div>`;
 }
 function tick(){
-  const pad=n=>String(n).padStart(2,'0'), now=Date.now();
+  const pad=n=>String(n).padStart(2,'0'), now=Date.now()+SKEW;
   document.querySelectorAll('.timer[data-start]').forEach(el=>{
     const ref=el.dataset.paused?Number(el.dataset.paused):now;const s=Math.max(0,Math.floor((ref-Number(el.dataset.start))/1000));
     el.textContent=pad(Math.floor(s/3600))+':'+pad(Math.floor(s%3600/60))+':'+pad(s%60);
@@ -442,7 +445,7 @@ function vReports(){
   const canRe=s=>s.devId&&lastBy[s.devId]===s&&!busyDev.has(s.devId)&&Date.now()-s.end<3*HOUR;
   const tp={}; S.forEach(s=>s.items.forEach(i=>{(tp[i.name]=tp[i.name]||{q:0,t:0});tp[i.name].q+=i.qty;tp[i.name].t+=i.qty*i.price;}));
   const t0=dstr(Date.now());
-  return `<form class="row" onsubmit="return setRange(this.from.value,this.to.value)"><input type="date" name="from" value="${R.from}"><input type="date" name="to" value="${R.to}"><button>عرض</button>
+  return `<form class="row keep" onsubmit="return setRange(this.from.value,this.to.value)"><input type="date" name="from" value="${R.from}"><input type="date" name="to" value="${R.to}"><button>عرض</button>
   <a class="tag" onclick="setRange('${t0}','${t0}')">اليوم</a><a class="tag" onclick="setRange('${dstr(Date.now()-6*DAY)}','${t0}')">آخر 7 أيام</a><a class="tag" onclick="setRange('${t0.slice(0,8)}01','${t0}')">الشهر ده</a></form>
   <div class="stats"><div class="stat">الإيراد<b>${money(sum('total'))}</b></div><div class="stat">من الوقت<b>${money(sum('timeCost'))}</b></div><div class="stat">من المشروبات<b>${money(sum('itemsCost'))}</b></div>
   <div class="stat">المصروفات<b>${money(exp)}</b></div><div class="stat">الصافي<b>${money(sum('total')-exp)}</b></div><div class="stat">عدد الجلسات<b>${S.length}</b></div></div>
@@ -457,10 +460,11 @@ function vReports(){
 }
 /* ---------- الإعدادات والاشتراك ---------- */
 function vSettings(){
+  if(VIEWER)return viewerSettings();
   const st=computeStatus();
   const plan=LIC?`اشتراك مدفوع · ينتهي ${esc(LIC.exp)} (باقي ${st.left!=null?st.left:'-'} يوم)${LIC.name?' · '+esc(LIC.name):''}`:`تجربة مجانية${st.trial?' · باقي '+st.left+' يوم':''}`;
   return `<h2>بيانات المحل</h2><form class="row" onsubmit="return A.shop(this)"><input name="shop" placeholder="اسم المحل" value="${esc(D.shop)}"><button>حفظ</button></form>
-  <h2>المظهر</h2><div class="card"><button class="gray" onclick="A.theme()">${SYS.theme==='light'?'🌙 الوضع الداكن':'☀️ الوضع الفاتح'}</button></div>
+  ${shareCard()}<h2>المظهر</h2><div class="card"><button class="gray keep" onclick="A.theme()">${SYS.theme==='light'?'🌙 الوضع الداكن':'☀️ الوضع الفاتح'}</button></div>
   <h2>الاشتراك</h2><div class="card"><div>${plan}</div>
   <div class="muted" style="margin:8px 0">آخر اختبار ناجح للاتصال: ${SYS.lastSync?tstr(SYS.lastSync):'-'}</div>
   ${SYS.lastSync&&Date.now()-SYS.lastSync>2*DAY?'<div class="muted" style="color:#fcd34d">الاتصال بالنت مقطوع من فترة: البرنامج بيحسب المدة المتبقية من ساعة الجهاز لحد ما الاتصال يرجع.</div>':''}<div class="muted">رمز جهازك (ابعته لنا لإصدار أو تجديد المفتاح):</div><div class="dev">${fmtDev(SYS.dev)}</div>
@@ -604,15 +608,160 @@ Object.assign(A,{
     D.sessions=D.sessions.filter(x=>x.id!==id);toast('تم حذف الفاتورة.');save();render();}
 });
 
+/* ---------- QR (بايت، تصحيح L، نسخ 1-10) ---------- */
+const QR=(function(){
+  const ECC=[7,10,15,20,26,18,20,24,30,18], NB=[1,1,1,1,1,2,2,2,2,4];
+  const mul=(x,y)=>{let z=0;for(let i=7;i>=0;i--){z=(z<<1)^((z>>>7)*0x11D);z^=((y>>>i)&1)*x;}return z;};
+  function rsDiv(d){const r=new Array(d-1).fill(0).concat([1]);let root=1;for(let i=0;i<d;i++){for(let j=0;j<r.length;j++){r[j]=mul(r[j],root);if(j+1<r.length)r[j]^=r[j+1];}root=mul(root,2);}return r;}
+  function rsRem(data,div){const r=new Array(div.length).fill(0);for(const b of data){const f=b^r.shift();r.push(0);div.forEach((c,i)=>r[i]^=mul(c,f));}return r;}
+  const raw=v=>{let r=(16*v+128)*v+64;if(v>=2){const n=Math.floor(v/7)+2;r-=(25*n-10)*n-55;if(v>=7)r-=36;}return r;};
+  function make(text){
+    const bytes=Array.from(new TextEncoder().encode(text));let ver=0;
+    for(let v=1;v<=10;v++){const cap=Math.floor(raw(v)/8)-ECC[v-1]*NB[v-1];if(bytes.length+(v<10?2:3)<=cap){ver=v;break;}}
+    if(!ver)return null;
+    const bits=[];const put=(val,n)=>{for(let i=n-1;i>=0;i--)bits.push((val>>>i)&1);};
+    put(4,4);put(bytes.length,ver<10?8:16);bytes.forEach(b=>put(b,8));
+    const cw=Math.floor(raw(ver)/8),ec=ECC[ver-1],nb=NB[ver-1],dc=cw-ec*nb;
+    put(0,Math.min(4,dc*8-bits.length));put(0,(8-bits.length%8)%8);
+    for(let p=0xEC;bits.length<dc*8;p^=0xEC^0x11)put(p,8);
+    const data=[];for(let i=0;i<bits.length;i+=8){let b=0;for(let j=0;j<8;j++)b=(b<<1)|bits[i+j];data.push(b);}
+    const div=rsDiv(ec),shorts=nb-cw%nb,sl=Math.floor(cw/nb),blocks=[];
+    for(let i=0,k=0;i<nb;i++){const dl=sl-ec+(i<shorts?0:1);const d=data.slice(k,k+dl);k+=dl;const e=rsRem(d,div);if(i<shorts)d.push(0);blocks.push(d.concat(e));}
+    const all=[];for(let i=0;i<blocks[0].length;i++)blocks.forEach((b,j)=>{if(i!==sl-ec||j>=shorts)all.push(b[i]);});
+    const size=ver*4+17,M=Array.from({length:size},()=>new Array(size).fill(false)),F=Array.from({length:size},()=>new Array(size).fill(false));
+    const set=(x,y,d)=>{M[y][x]=d;F[y][x]=true;};
+    for(let i=0;i<size;i++){set(6,i,i%2===0);set(i,6,i%2===0);}
+    const finder=(cx,cy)=>{for(let dy=-4;dy<=4;dy++)for(let dx=-4;dx<=4;dx++){const d=Math.max(Math.abs(dx),Math.abs(dy)),x=cx+dx,y=cy+dy;if(x>=0&&x<size&&y>=0&&y<size)set(x,y,d!==2&&d!==4);}};
+    finder(3,3);finder(size-4,3);finder(3,size-4);
+    const ap=[];if(ver>1){const n=Math.floor(ver/7)+2,st=Math.ceil((ver*4+4)/(n*2-2))*2;ap.push(6);for(let p=size-7;ap.length<n;p-=st)ap.splice(1,0,p);}
+    ap.forEach((a,i)=>ap.forEach((b,j)=>{if((i===0&&j===0)||(i===0&&j===ap.length-1)||(i===ap.length-1&&j===0))return;for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++)set(a+dx,b+dy,Math.max(Math.abs(dx),Math.abs(dy))!==1);}));
+    const fmt=m=>{const d=(1<<3)|m;let r=d;for(let i=0;i<10;i++)r=(r<<1)^((r>>>9)*0x537);const b=((d<<10)|r)^0x5412,g=i=>((b>>>i)&1)!==0;
+      for(let i=0;i<=5;i++)set(8,i,g(i));set(8,7,g(6));set(8,8,g(7));set(7,8,g(8));for(let i=9;i<15;i++)set(14-i,8,g(i));
+      for(let i=0;i<8;i++)set(size-1-i,8,g(i));for(let i=8;i<15;i++)set(8,size-15+i,g(i));set(8,size-8,true);};
+    fmt(0);
+    if(ver>=7){let r=ver;for(let i=0;i<12;i++)r=(r<<1)^((r>>>11)*0x1F25);const b=(ver<<12)|r;for(let i=0;i<18;i++){const t=((b>>>i)&1)!==0,a=size-11+i%3,c=Math.floor(i/3);set(a,c,t);set(c,a,t);}}
+    let i=0;for(let right=size-1;right>=1;right-=2){if(right===6)right=5;for(let v=0;v<size;v++)for(let j=0;j<2;j++){const x=right-j,up=((right+1)&2)===0,y=up?size-1-v:v;if(!F[y][x]&&i<all.length*8){M[y][x]=((all[i>>>3]>>>(7-(i&7)))&1)!==0;i++;}}}
+    const mk=[(x,y)=>(x+y)%2===0,(x,y)=>y%2===0,(x,y)=>x%3===0,(x,y)=>(x+y)%3===0,(x,y)=>(Math.floor(x/3)+Math.floor(y/2))%2===0,(x,y)=>x*y%2+x*y%3===0,(x,y)=>(x*y%2+x*y%3)%2===0,(x,y)=>((x+y)%2+x*y%3)%2===0];
+    const apply=m=>{for(let y=0;y<size;y++)for(let x=0;x<size;x++)if(!F[y][x]&&mk[m](x,y))M[y][x]=!M[y][x];};
+    const pen=()=>{let p=0;const run=get=>{for(let a=0;a<size;a++){let c=1;for(let b=1;b<size;b++){if(get(a,b)===get(a,b-1)){c++;if(c===5)p+=3;else if(c>5)p++;}else c=1;}}};
+      run((a,b)=>M[a][b]);run((a,b)=>M[b][a]);
+      for(let y=0;y<size-1;y++)for(let x=0;x<size-1;x++){const c=M[y][x];if(c===M[y][x+1]&&c===M[y+1][x]&&c===M[y+1][x+1])p+=3;}
+      let dark=0;M.forEach(r=>r.forEach(c=>{if(c)dark++;}));p+=Math.floor(Math.abs(dark*20-size*size*10)/(size*size))*10;return p;};
+    let best=0,bp=1e9;for(let m=0;m<8;m++){apply(m);fmt(m);const p=pen();if(p<bp){bp=p;best=m;}apply(m);}
+    apply(best);fmt(best);return M;
+  }
+  function svg(text,px){const M=make(text);if(!M)return '';const n=M.length,q=4;let d='';
+    M.forEach((r,y)=>r.forEach((c,x)=>{if(c)d+=`M${x+q},${y+q}h1v1h-1z`;}));
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n+2*q} ${n+2*q}" width="${px||220}" height="${px||220}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;}
+  return {svg,make};
+})();
+/* ---------- ربط تليفون تاني للعرض فقط (WebRTC مباشر) ---------- */
+const RTC_CFG={iceServers:[{urls:'stun:stun.l.google.com:19302'}]};
+const rnd=n=>{const a='abcdefghijkmnpqrstuvwxyz23456789';return Array.from(crypto.getRandomValues(new Uint8Array(n)),x=>a[x%a.length]).join('');};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function gather(pc){return new Promise(res=>{if(pc.iceGatheringState==='complete')return res();const t=setTimeout(res,3500);pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete'){clearTimeout(t);res();}});});}
+function shareLink(){const s=SYS.share;return s?location.origin+location.pathname.replace(/index\.html$/,'')+'?v='+s.room+'.'+s.vt:'';}
+/* --- التليفون الأساسي (المضيف) --- */
+const PEERS=new Map(); let hostTimer=null, hostBusy=false, pushT=null; const SEEN=new Set();
+function peersChanged(){if(!VIEWER&&tab==='settings'&&shown==='app'&&!document.getElementById('modal'))render();}
+function sendChunks(ch,obj){const s=JSON.stringify(obj),id=rnd(4),n=Math.ceil(s.length/12000)||1;for(let i=0;i<n;i++)ch.send(JSON.stringify({m:'c',id,i,n,now:Date.now(),d:s.slice(i*12000,(i+1)*12000)}));}
+function snapObj(){const lim=Date.now()-90*DAY;return Object.assign({},D,{sessions:D.sessions.filter(s=>!s.end||s.end>lim)});}
+function pushSnap(){if(VIEWER||!PEERS.size)return;clearTimeout(pushT);pushT=setTimeout(()=>{const o=snapObj();PEERS.forEach((pc,ch)=>{try{if(ch.readyState==='open')sendChunks(ch,o);}catch(e){}});},350);}
+async function hostPoll(){
+  if(!SYS.share||hostBusy||VIEWER)return; hostBusy=true;
+  try{const r=await serverCall('sig_poll',{room:SYS.share.room,hs:SYS.share.hs});
+    if(r&&r.ok)for(const o of r.offers){if(SEEN.has(o.sid))continue;SEEN.add(o.sid);acceptOffer(o.sid,o.offer).catch(()=>{});}
+  }catch(e){} finally{hostBusy=false;}
+}
+async function acceptOffer(sid,offer){
+  const pc=new RTCPeerConnection(RTC_CFG);
+  pc.ondatachannel=e=>{const ch=e.channel;
+    ch.onopen=()=>{PEERS.set(ch,pc);peersChanged();try{sendChunks(ch,snapObj());}catch(x){}};
+    const gone=()=>{if(PEERS.delete(ch))peersChanged();try{pc.close();}catch(x){}};ch.onclose=gone;
+    pc.onconnectionstatechange=()=>{if(['failed','closed','disconnected'].includes(pc.connectionState))gone();};};
+  await pc.setRemoteDescription(JSON.parse(offer));
+  await pc.setLocalDescription(await pc.createAnswer());await gather(pc);
+  await serverCall('sig_answer',{room:SYS.share.room,hs:SYS.share.hs,sid,answer:JSON.stringify(pc.localDescription)});
+  setTimeout(()=>{if(pc.connectionState!=='connected'){try{pc.close();}catch(x){}}},40000);
+}
+function startHost(){if(hostTimer||!SYS.share||VIEWER)return;hostTimer=setInterval(hostPoll,3000);setInterval(()=>PEERS.forEach((pc,ch)=>{try{ch.send(JSON.stringify({m:'h',now:Date.now()}));}catch(e){}}),10000);hostPoll();}
+function closePeers(){PEERS.forEach((pc,ch)=>{try{pc.close();}catch(e){}});PEERS.clear();}
+Object.assign(A,{
+  async shareOn(){const s={room:rnd(12),hs:rnd(24),vt:rnd(16)};
+    try{const r=await serverCall('sig_reg',s);if(!r||!r.ok)throw new Error((r&&r.error)||'');}catch(e){toast('تعذر الاتصال بسيرفر التفعيل. اتأكد من النت والسيرفر.');render();return;}
+    SYS.share=s;saveSys();startHost();toast('تم تفعيل الربط. امسح الباركود من التليفون التاني.');render();},
+  async shareNew(){if(!confirm('هيتغير الرابط والباركود، وأي تليفون مربوط هيتفصل. متأكد؟'))return;
+    const s={room:rnd(12),hs:rnd(24),vt:rnd(16)};
+    try{const r=await serverCall('sig_reg',s);if(!r||!r.ok)throw 0;}catch(e){toast('تعذر الاتصال بالسيرفر.');render();return;}
+    closePeers();SYS.share=s;saveSys();toast('تم تغيير الرابط.');render();},
+  shareOff(){if(!confirm('إيقاف الربط؟ التليفونات المربوطة هتتفصل.'))return;closePeers();SYS.share=null;saveSys();clearInterval(hostTimer);hostTimer=null;toast('تم إيقاف الربط.');render();},
+  shareCopy(){copyText(shareLink());toast('تم نسخ الرابط.');render();},
+  shareSend(){const l=shareLink();if(navigator.share)navigator.share({title:'متابعة المحل',url:l}).catch(()=>{});else A.shareCopy();}
+});
+function shareCard(){
+  const s=SYS.share;
+  if(!s)return `<h2>متابعة المحل من تليفون تاني</h2><div class="card"><div class="muted">تقدر تتابع المحل (الأجهزة والحساب والتقارير) من تليفون تاني، <b>عرض فقط</b> من غير تعديل. البيانات بتفضل على التليفون ده وبتتنقل مباشرة للتاني، ومش بتتخزن على أي سيرفر. لازم التليفون ده يفضل فاتح البرنامج والنت شغال.</div><button class="green" style="width:100%;margin-top:8px" onclick="A.shareOn()">تفعيل الربط</button></div>`;
+  return `<h2>متابعة المحل من تليفون تاني</h2><div class="card"><div>${PEERS.size?`🟢 متصل الآن: ${PEERS.size} تليفون`:'⚪ مفيش تليفون متصل دلوقتي'}</div>
+  <div class="muted" style="margin:6px 0">من التليفون التاني افتح الكاميرا وامسح الباركود (أو ابعت له الرابط). عرض فقط، ومحدش يقدر يعدّل.</div>
+  <div style="background:#fff;padding:6px;border-radius:10px;width:fit-content;margin:8px auto">${QR.svg(shareLink(),210)}</div>
+  <div class="row"><button class="gray" onclick="A.shareCopy()">نسخ الرابط</button><button class="gray" onclick="A.shareSend()">مشاركة الرابط</button></div>
+  <div class="row"><button class="gray" onclick="A.shareNew()">تغيير الرابط (يفصل اللي مربوط)</button><button class="red" onclick="A.shareOff()">إيقاف الربط</button></div></div>`;
+}
+/* --- التليفون التاني (عرض فقط) --- */
+function vBanner(){const v=VIEWER;if(!v)return '';
+  return v.ok?`<div class="flash">🟢 متصل · آخر تحديث ${v.last?new Date(v.last).toLocaleTimeString('en-GB'):'-'} · عرض فقط</div>`
+   :`<div class="flash warn">🔴 ${esc(v.msg||'غير متصل')}${v.last?' · آخر بيانات '+new Date(v.last).toLocaleTimeString('en-GB')+' (العدادات تقريبية)':''}</div>`;}
+function vStatus(ok,msg){if(!VIEWER)return;VIEWER.ok=ok;VIEWER.msg=msg||'';const b=$('#banner');if(b)b.innerHTML=vBanner();}
+function viewerSettings(){return `<h2>وضع العرض</h2><div class="card">${vBanner()}<div class="muted">التليفون ده بيعرض بيانات المحل من التليفون الأساسي فقط، ومفيش فيه تعديل.</div><button class="gray" style="width:100%;margin-top:8px" onclick="vConnect(true)">إعادة الاتصال الآن</button></div>
+  <h2>المظهر</h2><div class="card"><button class="gray keep" onclick="A.theme()">${SYS.theme==='light'?'🌙 الوضع الداكن':'☀️ الوضع الفاتح'}</button></div>`;}
+const VPARTS={};
+function onVMsg(raw){let m;try{m=JSON.parse(raw);}catch(e){return;}
+  if(m.now)SKEW=m.now-Date.now();VIEWER.last=Date.now();
+  if(m.m==='c'){const p=VPARTS[m.id]=VPARTS[m.id]||{n:m.n,a:[],c:0};if(p.a[m.i]==null){p.a[m.i]=m.d;p.c++;}
+    if(p.c===p.n){const s=p.a.join('');for(const k in VPARTS)delete VPARTS[k];
+      try{D=Object.assign(defaults(),JSON.parse(s));try{localStorage.setItem('psm_view_'+VIEWER.room,s);}catch(e){}}catch(e){return;}
+      vStatus(true);if(!document.getElementById('modal'))render();}}
+  else if(m.m==='h'){vStatus(true);}}
+async function vConnect(force){const v=VIEWER;if(!v||(v.busy&&!force))return;if(v.busy)return;v.busy=true;vStatus(false,'جاري الاتصال بالتليفون الأساسي...');
+  let pc;
+  try{pc=new RTCPeerConnection(RTC_CFG);v.pc=pc;const ch=pc.createDataChannel('ps');
+    ch.onmessage=e=>onVMsg(e.data);ch.onclose=()=>vDrop(pc);
+    pc.onconnectionstatechange=()=>{if(['failed','closed','disconnected'].includes(pc.connectionState))vDrop(pc);};
+    await pc.setLocalDescription(await pc.createOffer());await gather(pc);
+    const r=await serverCall('sig_offer',{room:v.room,vt:v.vt,offer:JSON.stringify(pc.localDescription)});
+    if(!r||!r.ok){vStatus(false,(r&&r.error)||'الرابط غير صالح');if(r&&(r.error||'').includes('غير صالح')&&!(r.error||'').includes('اتغيّر'))v.dead=false;throw new Error('x');}
+    let ans=null;for(let i=0;i<45&&!ans;i++){await sleep(1500);const a=await serverCall('sig_getans',{room:v.room,vt:v.vt,sid:r.sid});if(a&&a.answer)ans=a.answer;}
+    if(!ans){vStatus(false,'التليفون الأساسي مش بيرد (تأكد إنه فاتح البرنامج)');throw new Error('x');}
+    await pc.setRemoteDescription(JSON.parse(ans));
+    for(let i=0;i<20&&ch.readyState!=='open';i++)await sleep(1000);
+    if(ch.readyState!=='open'){vStatus(false,'تعذر الاتصال المباشر (قد تكون الشبكة بتمنعه)');throw new Error('x');}
+    vStatus(true);
+  }catch(e){if(!v.msg||v.ok===undefined)vStatus(false,'تعذر الاتصال. هنحاول تاني...');try{pc&&pc.close();}catch(x){}}
+  finally{v.busy=false;if(!v.ok)setTimeout(vConnect,5000);}}
+function vDrop(pc){const v=VIEWER;if(!v||v.pc!==pc)return;try{pc.close();}catch(e){}v.pc=null;if(v.ok){vStatus(false,'الاتصال انقطع');setTimeout(vConnect,2000);}}
+function startViewer(room,vt){
+  VIEWER={room,vt,ok:false,msg:'',last:0,busy:false};document.body.classList.add('viewer');
+  try{const c=localStorage.getItem('psm_view_'+room);if(c){D=Object.assign(defaults(),JSON.parse(c));}}catch(e){}
+  const keep=['open','back','theme'];Object.keys(A).forEach(k=>{if(!keep.includes(k))A[k]=function(){toast('وضع العرض فقط: مفيش تعديل من التليفون ده.');render();return false;};});
+  ST={s:'ok',left:999,trial:false};shown='app';render();
+  vConnect();setInterval(()=>{if(VIEWER.ok&&Date.now()-VIEWER.last>30000){vStatus(false,'الاتصال بطيء أو واقف');if(VIEWER.pc)vDrop(VIEWER.pc);}},5000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!VIEWER.ok)vConnect();});
+}
+/* --- منع قفل الشاشة --- */
+let WL=null;async function wake(){try{if(navigator.wakeLock&&!document.hidden&&(!WL||WL.released))WL=await navigator.wakeLock.request('screen');}catch(e){}}
+document.addEventListener('visibilitychange',wake);document.addEventListener('click',wake);
+
 /* ---------- تشغيل ---------- */
 (async function boot(){
   applyTheme();
   document.title=(CENTER?CENTER+' - ':'')+TITLE;
   if(NATIVE)setInterval(()=>{fetch('/api/ping?t='+encodeURIComponent(NATIVE.token),{method:'POST'}).catch(()=>{});},20000);
+  const vm=location.search.match(/[?&]v=([A-Za-z0-9]+)\.([A-Za-z0-9]+)/);
+  if(vm){wake();startViewer(vm[1],vm[2]);return;}
   $('#app').innerHTML='<div class="center"><div class="box">جاري التحقق من الاشتراك...</div></div>';
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}
   if(SYS.lic){const r=await verifyKey(SYS.lic); LIC=r.ok?r.lic:null;}
-  await sync(); refresh();
+  await sync(); refresh(); wake(); startHost();
   setInterval(cycle,CHECK_EVERY_HOURS*HOUR);
   window.addEventListener('online',cycle);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-SYS.lastSync>HOUR)cycle();});
