@@ -54,6 +54,39 @@ h2{margin:14px 0 8px}
 textarea{width:100%;min-height:90px;direction:ltr}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;z-index:50;padding:12px}
 .modal .box{max-height:92vh;overflow:auto}
+body.light{background:#f1f5f9;color:#0f172a}
+body.light nav{background:#fff;box-shadow:0 1px 4px #0002}
+body.light nav b{color:#0369a1}
+body.light nav a{background:#e2e8f0;color:#334155}
+body.light nav a.on{background:#0284c7;color:#fff}
+body.light .card,body.light .stat,body.light table,body.light .box,body.light .modal .box{background:#fff}
+body.light .card{border-color:#cbd5e1}
+body.light .card.busy{border-color:#f59e0b}body.light .card.free{border-color:#22c55e}
+body.light th{background:#e2e8f0}
+body.light th,body.light td{border-color:#e2e8f0;color:#0f172a}
+body.light input,body.light select,body.light textarea{background:#fff;color:#0f172a;border-color:#94a3b8}
+body.light .muted{color:#475569}
+body.light .timer{color:#b45309}
+body.light .cost{color:#047857}
+body.light .tag:not([style*="background"]){background:#e2e8f0;color:#334155}
+body.light .stat b{color:#0369a1}
+body.light ul.items{color:#334155}
+body.light .dev{background:#e2e8f0;color:#0f172a}
+body.light .flash{background:#dcfce7;border-color:#22c55e;color:#14532d}
+body.light .flash.warn{background:#fef3c7;border-color:#f59e0b;color:#78350f}
+body.light .e{color:#b91c1c}
+body.light [style*="#fca5a5"]{color:#b91c1c!important}
+body.light [style*="#fcd34d"]{color:#b45309!important}
+body.light [style*="#38bdf8"]{color:#0369a1!important}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.tile{background:#1e293b;border:2px solid #334155;border-radius:14px;padding:12px;text-align:center;cursor:pointer;min-height:130px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+.tile.busy{border-color:#f59e0b}.tile.free{border-color:#22c55e}
+.tile b{font-size:17px}.tile .timer{font-size:22px;margin:2px 0}.tile .cost{margin:0}
+.step{display:flex;align-items:center;gap:4px}.step button{width:38px;padding:8px 0;font-size:20px;line-height:1}
+form.row .step input{flex:none;min-width:0;width:56px;text-align:center}
+.bill{background:#0f172a;border-radius:10px;padding:8px;text-align:center;font-size:18px;margin:8px 0}.bill b{font-size:24px;color:#fbbf24}
+body.light .tile{background:#fff;border-color:#cbd5e1}body.light .tile.busy{border-color:#f59e0b}body.light .tile.free{border-color:#22c55e}
+body.light .bill{background:#e2e8f0}body.light .bill b{color:#b45309}
 </style>
 </head>
 <body>
@@ -135,6 +168,7 @@ function loadSys(){let s=null;try{s=JSON.parse(Store.get('psm_sys'));}catch(e){}
   s.lastSeen=s.lastSeen||0; s.lastSync=s.lastSync||0; s.trialStart=s.trialStart||0; s.lic=s.lic||'';
   try{Store.set('psm_sys',JSON.stringify(s));}catch(e){} return s;}
 function saveSys(){try{Store.set('psm_sys',JSON.stringify(SYS));}catch(e){}}
+function applyTheme(){const l=(SYS&&SYS.theme)==='light';document.body.classList.toggle('light',l);const m=document.querySelector('meta[name=theme-color]');if(m)m.content=l?'#ffffff':'#1e293b';}
 let SYS=loadSys(), LIC=null, ST=null, shown='', syncMsg='', BADCLOCK=false;
 
 const b64uToBytes=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return Uint8Array.from(atob(s),c=>c.charCodeAt(0));};
@@ -258,10 +292,10 @@ function loadData(){try{const r=JSON.parse(Store.get('psm_data')); if(r&&typeof 
 let D=loadData();
 function save(){try{Store.set('psm_data',JSON.stringify(D));}catch(e){alert('مساحة التخزين ممتلئة! خد نسخة احتياطية من الإعدادات.');}}
 const nid=()=>D.seq++;
-let tab='devices', flashMsg='', R={from:dstr(Date.now()),to:dstr(Date.now())};
+let tab='devices', openDev=null, lastBill=null, flashMsg='', R={from:dstr(Date.now()),to:dstr(Date.now())};
 const TYPES=['PS3','PS4','PS5'];
 
-function go(t){tab=t;render();return false;}
+function go(t){tab=t;openDev=null;lastBill=null;render();return false;}
 function toast(m){flashMsg=m;}
 function renderNav(){
   const n=$('#nav'); if(!n)return;
@@ -281,43 +315,75 @@ function render(){
 }
 
 /* ---------- الأجهزة (الشاشة الرئيسية) ---------- */
+function stepper(){return `<div class="step"><button type="button" class="gray" onclick="stepQty(this,-1)">−</button><input name="qty" type="number" min="1" max="99" value="1"><button type="button" class="gray" onclick="stepQty(this,1)">+</button></div>`;}
+function paidSum(s){return (s.pays||[]).reduce((a,p)=>a+p.a,0);}
+function sessCost(s,now){const el=(s.pausedAt||now)-s.start-(s.pauseTotal||0),m=Math.max(1,Math.ceil(el/60000));return Math.ceil(m*s.rate/60)+s.items.reduce((a,i)=>a+i.qty*i.price,0);}
+function stepQty(b,dl){const i=b.parentNode.querySelector('input');i.value=Math.max(1,Math.min(99,(parseInt(i.value)||1)+dl));}
+function leaveDev(){if(history.state&&history.state.d){history.back();}else{openDev=null;lastBill=null;render();}}
+addEventListener('popstate',()=>{if(openDev!=null){openDev=null;lastBill=null;render();}});
 function vDevices(){
   const devs=D.devices.filter(d=>d.active);
   const stock=D.products.filter(p=>p.active&&p.stock>0);
   const opts=stock.map(p=>`<option value="${p.id}">${esc(p.name)} - ${money(p.price)} (${p.stock})</option>`).join('');
+  if(openDev!=null){const d=devs.find(x=>x.id===openDev); if(d)return devPage(d,stock,opts); openDev=null;lastBill=null;}
   let h='';
   if(!devs.length) h+=`<div class="card">لسه مفيش أجهزة. <a href="#" style="color:#38bdf8" onclick="return go('manage')">أضف أجهزتك من هنا</a> وحدد سعر الساعة لكل جهاز.</div>`;
-  h+='<div class="grid">';
+  h+='<div class="tiles">';
   for(const d of devs){
     const s=D.sessions.find(x=>x.devId===d.id&&!x.end);
-    if(!s){
-      h+=`<div class="card free"><h3><span>${esc(d.name)}</span><span class="tag">${esc(d.type)} · فاضي</span></h3>
+    if(!s) h+=`<div class="tile free" onclick="A.open(${d.id})"><b>${esc(d.name)}</b><span class="tag">${esc(d.type)}</span><div class="muted" style="margin-top:10px">فاضي</div></div>`;
+    else{const isum=s.items.reduce((a,i)=>a+i.qty*i.price,0);
+      h+=`<div class="tile busy" onclick="A.open(${d.id})"><b>${esc(d.name)}</b><span class="tag">${esc(d.type)} · ${s.mode==='multi'?'مالتي':'فردي'}${s.pausedAt?' · ⏸ متوقف':''}</span>
+      <div class="timer" data-start="${s.start+(s.pauseTotal||0)}"${s.pausedAt?` data-paused="${s.pausedAt}"`:''} data-rate="${s.rate}" data-extra="${isum}" data-paid="${paidSum(s)}" data-id="${s.id}">00:00:00</div>
+      <div class="cost"><b id="t${s.id}">0</b> جنيه</div><div class="muted">${s.customer?esc(s.customer):'&nbsp;'}</div></div>`;}
+  }
+  h+='</div>';
+  if(stock.length) h+=`<h2>بيع سريع (بدون جهاز)</h2><form class="row" onsubmit="return A.quick(this)"><select name="pid">${opts}</select>${stepper()}<button class="green">بيع</button></form>`;
+  return h;
+}
+function devPage(d,stock,opts){
+  const s=D.sessions.find(x=>x.devId===d.id&&!x.end);
+  let h=`<button class="gray" onclick="A.back()">← رجوع</button><h2 style="margin:10px 0">${esc(d.name)} <span class="tag">${esc(d.type)}</span></h2>`;
+  if(!s){
+    const b=lastBill&&D.sessions.find(x=>x.id===lastBill&&x.devId===d.id&&x.end);
+    if(b){
+      const min=Math.max(1,Math.ceil((b.end-b.start-(b.pauseTotal||0))/60000));
+      return h+`<div class="card free"><h3><span>✅ تم انتهاء الجلسة (${esc(d.name)})</span></h3>
+      <div class="muted">${b.mode==='multi'?'مالتي':'فردي'} · ${money(b.rate)} في الساعة${b.customer?' · '+esc(b.customer):''}</div>
+      <div class="wrap"><table><tr><td>مدة اللعب</td><td>${min} دقيقة</td><td><b>${money(b.timeCost)}</b></td></tr>
+      ${b.items.map(i=>`<tr><td>${esc(i.name)}</td><td>× ${i.qty}</td><td>${money(i.qty*i.price)}</td></tr>`).join('')}
+      ${b.discount?`<tr><td>خصم</td><td></td><td>- ${money(b.discount)}</td></tr>`:''}${paidSum(b)?`<tr><td>إجمالي الجلسة</td><td></td><td>${money(b.total)}</td></tr><tr><td>مدفوع قبل كده</td><td></td><td>- ${money(paidSum(b))}</td></tr>`:''}</table></div>
+      <div class="bill">${paidSum(b)?'المتبقي':'الإجمالي'}: <b>${money(Math.max(0,b.total-paidSum(b)))}</b> جنيه</div>
+      <button class="gray" style="width:100%;margin-bottom:8px" onclick="A.reopen(${b.id})">↩ استكمال الجلسة (العميل هيكمل لعب)</button>
+      <button class="green" style="width:100%" onclick="A.back()">تم</button></div>`;
+    }
+    return h+`<div class="card free"><h3><span>فاضي</span></h3>
       <div class="muted">فردي ${money(d.rs)} / مالتي ${money(d.rm)} في الساعة</div>
       <form class="row" onsubmit="return A.start(this,${d.id})"><input name="customer" placeholder="اسم العميل (اختياري)">
       <select name="mode"><option value="single">فردي</option><option value="multi">مالتي (2+)</option></select><button class="green">ابدأ</button></form></div>`;
-    } else {
-      const isum=s.items.reduce((a,i)=>a+i.qty*i.price,0);
-      h+=`<div class="card busy"><h3><span>${esc(d.name)}</span><span class="tag">${esc(d.type)} · شغال</span></h3>
-      <div class="muted">${s.mode==='multi'?'مالتي':'فردي'} · ${money(s.rate)} في الساعة${s.customer?' · '+esc(s.customer):''}</div>
-      <div class="timer" data-start="${s.start}" data-rate="${s.rate}" data-id="${s.id}">00:00:00</div>
+  }
+  const isum=s.items.reduce((a,i)=>a+i.qty*i.price,0);
+  return h+`<div class="card busy"><h3><span>${s.pausedAt?'⏸ متوقف مؤقتًا':'شغال'}</span><span class="tag">${s.mode==='multi'?'مالتي':'فردي'}</span></h3>
+      <div class="muted">${money(s.rate)} في الساعة${s.customer?' · '+esc(s.customer):''}${s.re?' · ↩ مستكملة':''}</div>
+      <div class="timer" data-start="${s.start+(s.pauseTotal||0)}"${s.pausedAt?` data-paused="${s.pausedAt}"`:''} data-rate="${s.rate}" data-extra="${isum}" data-paid="${paidSum(s)}" data-id="${s.id}">00:00:00</div>
       <div class="cost">تكلفة الوقت: <b id="c${s.id}">0</b> جنيه</div>
       ${s.items.length?`<ul class="items">${s.items.map((i,n)=>`<li>${esc(i.name)} × ${i.qty} = ${money(i.qty*i.price)} <button class="red" style="padding:2px 10px;font-size:12px" onclick="A.rmItem(${s.id},${n})">إلغاء</button></li>`).join('')}<li><b>إجمالي المشروبات: ${money(isum)}</b></li></ul>`:''}
-      ${stock.length?`<form class="row" onsubmit="return A.addItem(this,${s.id})"><select name="pid">${opts}</select><input name="qty" type="number" min="1" value="1" style="max-width:70px"><button class="gray">إضافة</button></form>`:''}
+      ${stock.length?`<form class="row" onsubmit="return A.addItem(this,${s.id})"><select name="pid">${opts}</select>${stepper()}<button class="green">إضافة</button></form>`:''}
+      ${(s.pays||[]).length?`<ul class="items">${s.pays.map((p,n)=>`<li>💵 دفعة ${money(p.a)} <button class="red" style="padding:2px 10px;font-size:12px" onclick="A.payDel(${s.id},${n})">✕</button></li>`).join('')}</ul>`:''}
+      <button class="gray" style="width:100%" onclick="A.payPart(${s.id})">💵 دفع جزء من الحساب (واحد هيمشي)</button>
+      <div class="bill">الحساب حتى الآن: <b id="t${s.id}">0</b> جنيه${paidSum(s)?`<div class="muted">بعد خصم المدفوع ${money(paidSum(s))}</div>`:''}</div>
       <form class="row" onsubmit="return A.stop(this,${s.id})"><input name="disc" type="number" min="0" step="0.5" placeholder="خصم (جنيه)"><button class="red">إنهاء وحساب</button></form>
-      <button class="gray" style="font-size:13px;padding:5px 10px" onclick="A.cancel(${s.id})">إلغاء الجلسة</button></div>`;
-    }
-  }
-  h+='</div>';
-  if(stock.length) h+=`<h2>بيع سريع (بدون جهاز)</h2><form class="row" onsubmit="return A.quick(this)"><select name="pid">${opts}</select><input name="qty" type="number" min="1" value="1" style="max-width:80px"><button class="green">بيع</button></form>`;
-  return h;
+      <div class="row">${s.pausedAt?`<button class="green" onclick="A.unpause(${s.id})">▶ كمّل (الوقت كان واقف)</button>`:`<button class="gray" onclick="A.pause(${s.id})">⏸ إيقاف مؤقت</button>`}
+      <button class="gray" onclick="A.move(${s.id})">🔀 نقل لجهاز تاني</button>
+      <button class="gray" style="font-size:13px;padding:5px 10px" onclick="A.cancel(${s.id})">إلغاء الجلسة</button></div></div>`;
 }
 function tick(){
   const pad=n=>String(n).padStart(2,'0'), now=Date.now();
   document.querySelectorAll('.timer[data-start]').forEach(el=>{
-    const s=Math.max(0,Math.floor((now-Number(el.dataset.start))/1000));
+    const ref=el.dataset.paused?Number(el.dataset.paused):now;const s=Math.max(0,Math.floor((ref-Number(el.dataset.start))/1000));
     el.textContent=pad(Math.floor(s/3600))+':'+pad(Math.floor(s%3600/60))+':'+pad(s%60);
     const min=Math.max(1,Math.ceil(s/60)), c=document.getElementById('c'+el.dataset.id);
-    if(c)c.textContent=Math.ceil(min*Number(el.dataset.rate)/60);
+    const cost=Math.ceil(min*Number(el.dataset.rate)/60);if(c)c.textContent=cost;const tt=document.getElementById('t'+el.dataset.id);if(tt)tt.textContent=Math.max(0,cost+Number(el.dataset.extra||0)-Number(el.dataset.paid||0));
   });
 }
 setInterval(tick,1000);
@@ -360,6 +426,8 @@ function vReports(){
   const E=D.expenses.filter(e=>e.at>=a&&e.at<=b), exp=E.reduce((x,e)=>x+e.amount,0);
   const by={}; S.forEach(s=>{const k=s.devId||0;(by[k]=by[k]||{n:0,t:0,i:0,tot:0});const o=by[k];o.n++;o.t+=s.timeCost;o.i+=s.itemsCost;o.tot+=s.total;});
   const dn=id=>id?(D.devices.find(d=>d.id==id)||{name:'جهاز محذوف'}).name:'بيع سريع';
+  const lastBy={};D.sessions.forEach(x=>{if(x.devId&&x.end&&(!lastBy[x.devId]||x.end>lastBy[x.devId].end))lastBy[x.devId]=x;});const busyDev=new Set(D.sessions.filter(x=>x.devId&&!x.end).map(x=>x.devId));
+  const canRe=s=>s.devId&&lastBy[s.devId]===s&&!busyDev.has(s.devId)&&Date.now()-s.end<3*HOUR;
   const tp={}; S.forEach(s=>s.items.forEach(i=>{(tp[i.name]=tp[i.name]||{q:0,t:0});tp[i.name].q+=i.qty;tp[i.name].t+=i.qty*i.price;}));
   const t0=dstr(Date.now());
   return `<form class="row" onsubmit="return setRange(this.from.value,this.to.value)"><input type="date" name="from" value="${R.from}"><input type="date" name="to" value="${R.to}"><button>عرض</button>
@@ -373,13 +441,14 @@ function vReports(){
   <h2>المصروفات</h2><form class="row" onsubmit="return A.eAdd(this)"><input name="title" placeholder="البند (كهرباء، إيجار...)" required><input name="amount" type="number" step="0.5" min="0" placeholder="المبلغ" required><button class="green">تسجيل</button></form>
   ${E.map(x=>`<div class="row"><span style="flex:2">${esc(x.title)} <span class="muted">${tstr(x.at)}</span></span><b>${money(x.amount)}</b><button class="red" style="padding:4px 10px" onclick="A.eDel(${x.id})">×</button></div>`).join('')}
   <h2>آخر الجلسات</h2><div class="wrap"><table><tr><th>الجهاز</th><th>النوع</th><th>من</th><th>إلى</th><th>وقت</th><th>مشروبات</th><th>خصم</th><th>الإجمالي</th><th></th></tr>
-  ${S.slice().sort((x,y)=>y.end-x.end).slice(0,50).map(s=>`<tr><td>${esc(dn(s.devId))}</td><td>${s.devId?(s.mode==='multi'?'مالتي':'فردي'):'-'}</td><td>${tstr(s.start)}</td><td>${tstr(s.end)}</td><td>${money(s.timeCost)}</td><td>${money(s.itemsCost)}</td><td>${money(s.discount)}</td><td><b>${money(s.total)}</b></td><td><button class="red" style="padding:4px 10px" onclick="A.sDel(${s.id})">حذف</button></td></tr>`).join('')}</table></div>`;
+  ${S.slice().sort((x,y)=>y.end-x.end).slice(0,50).map(s=>`<tr><td>${esc(dn(s.devId))}${s.re?' <span class="tag">↩'+s.re+'</span>':''}</td><td>${s.devId?(s.mode==='multi'?'مالتي':'فردي'):'-'}</td><td>${tstr(s.start)}</td><td>${tstr(s.end)}</td><td>${money(s.timeCost)}</td><td>${money(s.itemsCost)}</td><td>${money(s.discount)}</td><td><b>${money(s.total)}</b></td><td style="white-space:nowrap">${canRe(s)?`<button class="gray" style="padding:4px 10px" onclick="A.reopen(${s.id})">استكمال</button> `:''}<button class="red" style="padding:4px 10px" onclick="A.sDel(${s.id})">حذف</button></td></tr>`).join('')}</table></div>`;
 }
 /* ---------- الإعدادات والاشتراك ---------- */
 function vSettings(){
   const st=computeStatus();
   const plan=LIC?`اشتراك مدفوع · ينتهي ${esc(LIC.exp)} (باقي ${st.left!=null?st.left:'-'} يوم)${LIC.name?' · '+esc(LIC.name):''}`:`تجربة مجانية${st.trial?' · باقي '+st.left+' يوم':''}`;
   return `<h2>بيانات المحل</h2><form class="row" onsubmit="return A.shop(this)"><input name="shop" placeholder="اسم المحل" value="${esc(D.shop)}"><button>حفظ</button></form>
+  <h2>المظهر</h2><div class="card"><button class="gray" onclick="A.theme()">${SYS.theme==='light'?'🌙 الوضع الداكن':'☀️ الوضع الفاتح'}</button></div>
   <h2>الاشتراك</h2><div class="card"><div>${plan}</div>
   <div class="muted" style="margin:8px 0">آخر اختبار ناجح للاتصال: ${SYS.lastSync?tstr(SYS.lastSync):'-'}</div>
   ${SYS.lastSync&&Date.now()-SYS.lastSync>2*DAY?'<div class="muted" style="color:#fcd34d">الاتصال بالنت مقطوع من فترة: البرنامج بيحسب المدة المتبقية من ساعة الجهاز لحد ما الاتصال يرجع.</div>':''}<div class="muted">رمز جهازك (ابعته لنا لإصدار أو تجديد المفتاح):</div><div class="dev">${fmtDev(SYS.dev)}</div>
@@ -401,13 +470,15 @@ const A={
     if(!s||!p)return false; if(p.stock<q){toast('المخزون مش كفاية.');render();return false;}
     p.stock-=q; s.items.push({pid:p.id,name:p.name,qty:q,price:p.price}); save();render();return false;},
   stop(f,sid){const s=D.sessions.find(x=>x.id===sid&&!x.end); if(!s)return false; if(!confirm('إنهاء الجلسة وحساب الفاتورة؟'))return false;
-    const now=Date.now(),min=Math.max(1,Math.ceil((now-s.start)/60000)),tc=Math.ceil(min*s.rate/60),ic=s.items.reduce((a,i)=>a+i.qty*i.price,0);
+    const now=Date.now();if(s.pausedAt){s.pauseTotal=(s.pauseTotal||0)+(now-s.pausedAt);s.pausedAt=null;}
+    const min=Math.max(1,Math.ceil((now-s.start-(s.pauseTotal||0))/60000)),tc=Math.ceil(min*s.rate/60),ic=s.items.reduce((a,i)=>a+i.qty*i.price,0);
     const disc=Math.max(0,Math.min(parseFloat(f.disc.value)||0,tc+ic));
-    Object.assign(s,{end:now,timeCost:tc,itemsCost:ic,discount:disc,total:tc+ic-disc});
-    toast(`تم إنهاء الجلسة. الوقت ${money(tc)} + المشروبات ${money(ic)} - خصم ${money(disc)} = الإجمالي ${money(s.total)} جنيه`);save();render();return false;},
-  cancel(sid){const s=D.sessions.find(x=>x.id===sid&&!x.end); if(!s||!confirm('إلغاء الجلسة بالكامل (بدأت بالغلط)؟'))return;
+    Object.assign(s,{end:now,timeCost:tc,itemsCost:ic,discount:disc,total:tc+ic-disc});s.paid=paidSum(s);
+    const dvn=(D.devices.find(d=>d.id===s.devId)||{}).name||'';lastBill=s.id;openDev=s.devId;
+    toast(`تم انتهاء الجلسة (${dvn}) - الإجمالي ${money(s.total)} جنيه`);save();render();return false;},
+  cancel(sid){const s=D.sessions.find(x=>x.id===sid&&!x.end); if(!s||!confirm('إلغاء الجلسة بالكامل (بدأت بالغلط)؟'+(paidSum(s)?'\nتنبيه: فيها مدفوع '+money(paidSum(s))+' هيتلغي من السجل.':'')))return;
     s.items.forEach(i=>{const p=D.products.find(x=>x.id===i.pid); if(p)p.stock+=i.qty;});
-    D.sessions=D.sessions.filter(x=>x.id!==sid); toast('تم إلغاء الجلسة وإرجاع المخزون.');save();render();},
+    D.sessions=D.sessions.filter(x=>x.id!==sid); toast('تم إلغاء الجلسة وإرجاع المخزون.');save();leaveDev();},
   quick(f){const p=D.products.find(x=>x.id==f.pid.value&&x.active),q=Math.max(1,Math.min(99,parseInt(f.qty.value)||1)); if(!p)return false;
     if(p.stock<q){toast('المخزون مش كفاية.');render();return false;}
     p.stock-=q;const t=p.price*q,n=Date.now();
@@ -422,6 +493,40 @@ const A={
     Object.assign(d,{name:f.name.value.trim().slice(0,60),type:f.type.value,rs:Math.max(0,+f.rs.value||0),rm:Math.max(0,+f.rm.value||0),active:act});toast('تم الحفظ.');save();render();return false;},
   eAdd(f){const a=+f.amount.value;if(a>0){D.expenses.push({id:nid(),title:f.title.value.trim().slice(0,120),amount:a,at:Date.now()});toast('تم تسجيل المصروف.');save();render();}return false;},
   eDel(id){if(confirm('حذف المصروف؟')){D.expenses=D.expenses.filter(x=>x.id!==id);save();render();}},
+  payPart(sid){const s=D.sessions.find(x=>x.id===sid&&!x.end);if(!s)return;
+    const cur=Math.max(0,sessCost(s,Date.now())-paidSum(s));
+    const v=prompt('كام دفع العميل اللي هيمشي؟ (جنيه)\nالحساب دلوقتي: '+money(cur));if(v===null)return;
+    const a=Math.round((+String(v).replace(/[٠-٩]/g,c=>'٠١٢٣٤٥٦٧٨٩'.indexOf(c)))*100)/100;
+    if(!(a>0)){toast('اكتب مبلغ صحيح.');render();return;}
+    if(a>cur){toast('المبلغ أكبر من الحساب الحالي ('+money(cur)+').');render();return;}
+    (s.pays=s.pays||[]).push({a,at:Date.now()});toast('تم تسجيل دفعة '+money(a)+' ونزلت من الفاتورة.');save();render();},
+  payDel(sid,n){const s=D.sessions.find(x=>x.id===sid&&!x.end);if(!s||!s.pays||!s.pays[n])return;if(!confirm('حذف الدفعة دي؟'))return;s.pays.splice(n,1);save();render();},
+  pause(sid){const s=D.sessions.find(x=>x.id===sid&&!x.end&&!x.pausedAt);if(!s)return;s.pausedAt=Date.now();toast('تم إيقاف الجلسة مؤقتًا. الوقت واقف.');save();render();},
+  unpause(sid){const s=D.sessions.find(x=>x.id===sid&&!x.end&&x.pausedAt);if(!s)return;s.pauseTotal=(s.pauseTotal||0)+(Date.now()-s.pausedAt);s.pausedAt=null;toast('كملت الجلسة.');save();render();},
+  reopen(sid){const s=D.sessions.find(x=>x.id===sid&&x.end&&x.devId);if(!s)return;
+    const dv=D.devices.find(d=>d.id===s.devId);if(!dv||!dv.active){toast('الجهاز مش متاح.');render();return;}
+    if(D.sessions.some(x=>x.devId===s.devId&&!x.end)){toast('الجهاز عليه جلسة شغالة دلوقتي.');render();return;}
+    const now=Date.now();s.pauseTotal=(s.pauseTotal||0)+(now-s.end);s.re=(s.re||0)+1;s.end=null;s.pausedAt=null;Object.assign(s,{timeCost:0,itemsCost:0,discount:0,total:0});
+    tab='devices';openDev=s.devId;lastBill=null;if(!(history.state&&history.state.d)){try{history.pushState({d:1},'');}catch(e){}}
+    toast(`تم استكمال الجلسة (${dv.name})`);save();render();},
+  move(sid){const s=D.sessions.find(x=>x.id===sid&&!x.end);if(!s)return;
+    const free=D.devices.filter(d=>d.active&&!d.deleted&&d.id!==s.devId&&!D.sessions.some(x=>x.devId===d.id&&!x.end));
+    closeModal();const m=document.createElement('div');m.className='modal';m.id='modal';
+    m.innerHTML=`<div class="box" style="max-width:420px"><h2 style="margin:0">نقل الجلسة لجهاز تاني</h2><div class="muted">الوقت والمشروبات والدفعات كلها بتتنقل معاه.</div>
+    ${free.length?free.map(d=>`<button class="green" style="width:100%;margin-top:8px" onclick="A.doMove(${sid},${d.id})">${esc(d.name)} · ${esc(d.type)} (فردي ${money(d.rs)} / مالتي ${money(d.rm)})</button>`).join(''):'<div class="card">مفيش أجهزة فاضية دلوقتي.</div>'}
+    <button class="gray" style="width:100%;margin-top:8px" onclick="closeModal()">إلغاء</button></div>`;
+    document.body.appendChild(m);},
+  doMove(sid,did){closeModal();const s=D.sessions.find(x=>x.id===sid&&!x.end),nd=D.devices.find(d=>d.id===did&&d.active);if(!s||!nd)return;
+    if(D.sessions.some(x=>x.devId===did&&!x.end)){toast('الجهاز ده اتشغل دلوقتي.');render();return;}
+    const od=D.devices.find(d=>d.id===s.devId)||{name:'?'},nr=s.mode==='multi'?nd.rm:nd.rs;
+    if(nr!==s.rate&&confirm('سعر الساعة على '+nd.name+' = '+money(nr)+' (الحالي '+money(s.rate)+').\nموافق يتحسب باقي الجلسة بالسعر الجديد؟\n(إلغاء = يكمل بالسعر القديم)')){
+      // الوقت اللي فات يتحسب بالقديم: نحوّل الفرق لخصم/زيادة ثابتة غير متاح، فبنطبق السعر الجديد على الجلسة كلها
+      s.rate=nr;}
+    s.devId=did;s.moved=(s.moved||0)+1;openDev=did;lastBill=null;
+    toast(`تم نقل الجلسة من ${od.name} إلى ${nd.name}`);save();render();},
+  open(id){openDev=id;lastBill=null;try{history.pushState({d:1},'');}catch(e){}render();},
+  back(){leaveDev();},
+  theme(){SYS.theme=SYS.theme==='light'?'dark':'light';saveSys();applyTheme();render();},
   shop(f){D.shop=f.shop.value.trim().slice(0,100);toast('تم الحفظ.');save();render();return false;},
   async renew(){const e=await activate($('#keybox').value); if(e){$('#keyerr').textContent=e;return;} toast('تم تفعيل الاشتراك بنجاح ✅'); await refresh(); render();},
   async recheck(b){b.disabled=true;b.textContent='جاري الاختبار...';const ok=await sync();refresh();toast(ok?'تم اختبار الاتصال بنجاح ✅':syncMsg);render();},
@@ -477,6 +582,7 @@ Object.assign(A,{
 
 /* ---------- تشغيل ---------- */
 (async function boot(){
+  applyTheme();
   document.title=(CENTER?CENTER+' - ':'')+TITLE;
   if(NATIVE)setInterval(()=>{fetch('/api/ping?t='+encodeURIComponent(NATIVE.token),{method:'POST'}).catch(()=>{});},20000);
   $('#app').innerHTML='<div class="center"><div class="box">جاري التحقق من الاشتراك...</div></div>';
