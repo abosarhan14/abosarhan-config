@@ -327,6 +327,8 @@ function render(){
 function stepper(){return `<div class="step"><button type="button" class="gray" onclick="stepQty(this,-1)">−</button><input name="qty" type="number" min="1" max="99" value="1"><button type="button" class="gray" onclick="stepQty(this,1)">+</button></div>`;}
 function paidSum(s){return (s.pays||[]).reduce((a,p)=>a+p.a,0);}
 function sessCost(s,now){const el=(s.pausedAt||now)-s.start-(s.pauseTotal||0),m=Math.max(1,Math.ceil(el/60000));return Math.ceil(m*s.rate/60)+s.items.reduce((a,i)=>a+i.qty*i.price,0);}
+function clkNorm(){const h=document.getElementById('clkh'),m=document.getElementById('clkm');let t=Math.max(0,(parseInt(h.value)||0)*60+(parseInt(m.value)||0));h.value=Math.floor(t/60);m.value=t%60;}
+function clkStep(u,d){const h=document.getElementById('clkh'),m=document.getElementById('clkm');let t=(parseInt(h.value)||0)*60+(parseInt(m.value)||0);t=Math.max(0,t+(u==='h'?60*d:5*d));h.value=Math.floor(t/60);m.value=t%60;}
 function stepQty(b,dl){const i=b.parentNode.querySelector('input');i.value=Math.max(1,Math.min(99,(parseInt(i.value)||1)+dl));}
 function leaveDev(){if(history.state&&history.state.d){history.back();}else{openDev=null;lastBill=null;render();}}
 addEventListener('popstate',()=>{if(openDev!=null){openDev=null;lastBill=null;render();}});
@@ -348,7 +350,7 @@ function vDevices(){
     if(!s) h+=`<div class="tile free" onclick="A.open(${d.id})"><b>${esc(d.name)}</b><span class="tag">${esc(d.type)}</span><div class="muted" style="margin-top:10px">فاضي</div></div>`;
     else{const isum=s.items.reduce((a,i)=>a+i.qty*i.price,0);
       h+=`<div class="tile busy" onclick="A.open(${d.id})"><b>${esc(d.name)}</b><span class="tag">${esc(d.type)} · ${s.mode==='multi'?'مالتي':'فردي'}${s.pausedAt?' · ⏸ متوقف':''}</span>
-      <div class="timer" data-start="${s.start+(s.pauseTotal||0)}"${s.pausedAt?` data-paused="${s.pausedAt}"`:''} data-rate="${s.rate}" data-extra="${isum}" data-paid="${paidSum(s)}" data-id="${s.id}">00:00:00</div>
+      <div class="timer" data-start="${s.start+(s.pauseTotal||0)}"${s.pausedAt?` data-paused="${s.pausedAt}"`:''} data-pre="${(s.pre||0)*36e5}" data-rate="${s.rate}" data-extra="${isum}" data-paid="${paidSum(s)}" data-id="${s.id}">00:00:00</div>
       <div class="cost"><b id="t${s.id}">0</b> جنيه</div><div class="muted">${s.customer?esc(s.customer):'&nbsp;'}</div></div>`;}
   }
   h+='</div>';
@@ -367,20 +369,20 @@ function devPage(d,stock,opts){
       <div class="wrap"><table><tr><td>مدة اللعب</td><td>${min} دقيقة</td><td><b>${money(b.timeCost)}</b></td></tr>
       ${b.items.map(i=>`<tr><td>${esc(i.name)}</td><td>× ${i.qty}</td><td>${money(i.qty*i.price)}</td></tr>`).join('')}
       ${b.discount?`<tr><td>خصم</td><td></td><td>- ${money(b.discount)}</td></tr>`:''}${paidSum(b)?`<tr><td>إجمالي الجلسة</td><td></td><td>${money(b.total)}</td></tr><tr><td>مدفوع قبل كده</td><td></td><td>- ${money(paidSum(b))}</td></tr>`:''}</table></div>
-      <div class="bill">${paidSum(b)?'المتبقي':'الإجمالي'}: <b>${money(Math.max(0,b.total-paidSum(b)))}</b> جنيه</div>
+      <div class="bill">${paidSum(b)>b.total?'باقي للعميل':paidSum(b)?'المتبقي':'الإجمالي'}: <b>${money(Math.abs(b.total-paidSum(b)))}</b> جنيه</div>
       <button class="gray" style="width:100%;margin-bottom:8px" onclick="A.reopen(${b.id})">↩ استكمال الجلسة (العميل هيكمل لعب)</button>
       <button class="green" style="width:100%" onclick="A.back()">تم</button></div>`;
     }
     return h+`<div class="card free"><h3><span>فاضي</span></h3>
       <div class="muted">فردي ${money(d.rs)} / مالتي ${money(d.rm)} في الساعة</div>
       <form class="row" onsubmit="return A.start(this,${d.id})"><input name="customer" placeholder="اسم العميل (اختياري)">
-      <select name="mode"><option value="single">فردي</option><option value="multi">مالتي (2+)</option></select><button class="green">ابدأ</button></form></div>`;
+      <select name="mode"><option value="single">فردي</option><option value="multi">مالتي (2+)</option></select><select name="pre" title="مدفوع مقدم"><option value="0">من غير مقدم</option><option value="1">مقدم ساعة</option><option value="2">مقدم ساعتين</option><option value="3">مقدم 3 ساعات</option><option value="4">مقدم 4 ساعات</option></select><button class="green">ابدأ</button></form></div>`;
   }
   const isum=s.items.reduce((a,i)=>a+i.qty*i.price,0);
   return h+`<div class="card busy"><h3><span>${s.pausedAt?'⏸ متوقف مؤقتًا':'شغال'}</span><span class="tag">${s.mode==='multi'?'مالتي':'فردي'}</span></h3>
       <div class="muted">${money(s.rate)} في الساعة${s.customer?' · '+esc(s.customer):''}${s.re?' · ↩ مستكملة':''}</div>
-      <div class="tmr"><div class="ar"><button class="gray" title="زوّد 5 دقايق" onclick="A.adj(${s.id},5)">▲</button><button class="gray" title="انقص 5 دقايق" onclick="A.adj(${s.id},-5)">▼</button></div><div class="timer" data-start="${s.start+(s.pauseTotal||0)}"${s.pausedAt?` data-paused="${s.pausedAt}"`:''} data-rate="${s.rate}" data-extra="${isum}" data-paid="${paidSum(s)}" data-id="${s.id}">00:00:00</div></div>
-      <div class="muted" style="text-align:center;font-size:12px">الأسهم: ±5 دقايق على وقت الجلسة</div><div class="cost">تكلفة الوقت: <b id="c${s.id}">0</b> جنيه</div>
+      <div class="tmr"><div class="ar"><button class="gray" title="زوّد 5 دقايق" onclick="A.adj(${s.id},5)">▲</button><button class="gray" title="انقص 5 دقايق" onclick="A.adj(${s.id},-5)">▼</button></div><div class="timer" style="cursor:pointer" title="اضغط لتعديل الوقت" onclick="A.clock(${s.id})" data-start="${s.start+(s.pauseTotal||0)}"${s.pausedAt?` data-paused="${s.pausedAt}"`:''} data-pre="${(s.pre||0)*36e5}" data-rate="${s.rate}" data-extra="${isum}" data-paid="${paidSum(s)}" data-id="${s.id}">00:00:00</div></div><div id="pw${s.id}" style="text-align:center;font-weight:700"></div>
+      <div class="muted" style="text-align:center;font-size:12px">اضغط على الساعة لتعديلها، أو الأسهم ±5 دقايق</div><div class="cost">تكلفة الوقت: <b id="c${s.id}">0</b> جنيه</div>
       ${s.items.length?`<ul class="items">${s.items.map((i,n)=>`<li>${esc(i.name)} × ${i.qty} = ${money(i.qty*i.price)} <button class="red" style="padding:2px 10px;font-size:12px" onclick="A.rmItem(${s.id},${n})">إلغاء</button></li>`).join('')}<li><b>إجمالي المشروبات: ${money(isum)}</b></li></ul>`:''}
       ${D.products.some(p=>p.active)?`<form class="row" onsubmit="return A.addItem(this,${s.id})">${pickProd()}${stepper()}<button class="green">إضافة</button></form>`:''}
       ${(s.pays||[]).length?`<ul class="items">${s.pays.map((p,n)=>`<li>💵 دفعة ${money(p.a)} <button class="red" style="padding:2px 10px;font-size:12px" onclick="A.payDel(${s.id},${n})">✕</button></li>`).join('')}</ul>`:''}
@@ -397,6 +399,8 @@ function tick(){
   document.querySelectorAll('.timer[data-start]').forEach(el=>{
     const ref=el.dataset.paused?Number(el.dataset.paused):now;const s=Math.max(0,Math.floor((ref-Number(el.dataset.start))/1000));
     el.textContent=pad(Math.floor(s/3600))+':'+pad(Math.floor(s%3600/60))+':'+pad(s%60);
+    const pr=Number(el.dataset.pre||0),pw=document.getElementById('pw'+el.dataset.id);
+    if(pr){const over=s*1000>=pr;el.style.color=over?'#f87171':'';if(pw)pw.innerHTML=over?'<span style="color:#f87171">⏰ خلص الوقت المدفوع مقدم</span>':'<span class="muted">مقدم باقي له '+Math.ceil((pr-s*1000)/60000)+' دقيقة</span>';}
     const min=Math.max(1,Math.ceil(s/60)), c=document.getElementById('c'+el.dataset.id);
     const cost=Math.ceil(min*Number(el.dataset.rate)/60);if(c)c.textContent=cost;const tt=document.getElementById('t'+el.dataset.id);if(tt)tt.textContent=Math.max(0,cost+Number(el.dataset.extra||0)-Number(el.dataset.paid||0));
   });
@@ -481,6 +485,7 @@ const A={
   start(f,id){const dv=D.devices.find(d=>d.id===id); if(!dv||D.sessions.some(s=>s.devId===id&&!s.end))return false;
     const m=f.mode.value==='multi'?'multi':'single';
     D.sessions.push({id:nid(),devId:id,mode:m,rate:m==='multi'?dv.rm:dv.rs,customer:f.customer.value.trim().slice(0,100),start:Date.now(),end:null,timeCost:0,itemsCost:0,discount:0,total:0,items:[]});
+    const pre=parseInt(f.pre&&f.pre.value)||0;if(pre){const ns=D.sessions[D.sessions.length-1],a=Math.round(ns.rate*pre*100)/100;ns.pre=pre;ns.pays=[{a,at:Date.now(),pre:true}];toast('تم تسجيل مقدم '+pre+' ساعة: '+money(a)+' جنيه.');}
     save();render();return false;},
   addItem(f,sid){const s=D.sessions.find(x=>x.id===sid&&!x.end),p=D.products.find(x=>x.id==f.pid.value&&x.active),q=Math.max(1,Math.min(99,parseInt(f.qty.value)||1));
     if(!s)return false; if(!p){toast('اختار المنتج الأول.');render();return false;} if(p.stock<q){toast('المخزون مش كفاية.');render();return false;}
@@ -529,6 +534,18 @@ const A={
     const el=Math.floor(((s.pausedAt||Date.now())-s.start-(s.pauseTotal||0))/60000);
     if(el+m<0){toast('مينفعش تنقص أكتر من الوقت الحالي ('+el+' دقيقة).');render();return;}
     s.start-=m*60000;s.adj=(s.adj||0)+m;save();render();},
+  clock(sid){const s=D.sessions.find(x=>x.id===sid&&!x.end);if(!s)return;
+    const el=Math.max(0,Math.floor(((s.pausedAt||Date.now())-s.start-(s.pauseTotal||0))/60000));
+    closeModal();const m=document.createElement('div');m.className='modal';m.id='modal';
+    const col=(u,v,l)=>`<div style="text-align:center"><button type="button" class="gray" style="width:80px;font-size:22px" onclick="clkStep('${u}',1)">▲</button><input id="clk${u}" type="number" value="${v}" style="width:80px;font-size:34px;text-align:center;margin:6px 0" min="0" oninput="clkNorm()"><button type="button" class="gray" style="width:80px;font-size:22px" onclick="clkStep('${u}',-1)">▼</button><div class="muted">${l}</div></div>`;
+    m.innerHTML=`<div class="box" style="max-width:380px"><h2 style="margin:0">تعديل ساعة الجلسة</h2><div class="muted">اظبط الوقت اللي فات من بداية الجلسة. الحساب بيتغير معاه.</div>
+    <div style="display:flex;justify-content:center;gap:14px;direction:ltr;align-items:center">${col('h',Math.floor(el/60),'ساعة')}<b style="font-size:34px">:</b>${col('m',el%60,'دقيقة')}</div>
+    <div class="row"><button class="green" onclick="A.clockSave(${sid})">حفظ</button><button class="gray" onclick="closeModal()">إلغاء</button></div></div>`;
+    document.body.appendChild(m);},
+  clockSave(sid){const s=D.sessions.find(x=>x.id===sid&&!x.end);if(!s)return;
+    const h=Math.max(0,parseInt(document.getElementById('clkh').value)||0),mi=Math.max(0,parseInt(document.getElementById('clkm').value)||0),tg=h*60+mi;
+    const ref=s.pausedAt||Date.now(),el=Math.floor((ref-s.start-(s.pauseTotal||0))/60000);
+    s.start=ref-(s.pauseTotal||0)-tg*60000;s.adj=(s.adj||0)+(tg-el);closeModal();toast('تم ضبط وقت الجلسة على '+p2(h)+':'+p2(mi));save();render();},
   adjTime(sid){const s=D.sessions.find(x=>x.id===sid&&!x.end);if(!s)return;
     const el=Math.floor(((s.pausedAt||Date.now())-s.start-(s.pauseTotal||0))/60000);
     const v=prompt('تعديل وقت الجلسة (بالدقايق)\nاكتب رقم موجب للإضافة (مثلاً 15) أو سالب للخصم (مثلاً -10).\nالوقت الحالي: '+el+' دقيقة');if(v===null)return;
