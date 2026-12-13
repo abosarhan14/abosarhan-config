@@ -376,7 +376,7 @@ function devPage(d,stock,opts){
     return h+`<div class="card free"><h3><span>فاضي</span></h3>
       <div class="muted">فردي ${money(d.rs)} / مالتي ${money(d.rm)} في الساعة</div>
       <form class="row" onsubmit="return A.start(this,${d.id})"><input name="customer" placeholder="اسم العميل (اختياري)">
-      <select name="mode"><option value="single">فردي</option><option value="multi">مالتي (2+)</option></select><select name="pre" title="مدفوع مقدم"><option value="0">من غير مقدم</option><option value="1">مقدم ساعة</option><option value="2">مقدم ساعتين</option><option value="3">مقدم 3 ساعات</option><option value="4">مقدم 4 ساعات</option></select><button class="green">ابدأ</button></form></div>`;
+      <select name="mode"><option value="single">فردي</option><option value="multi">مالتي (2+)</option></select><select name="res" title="حجز وقت" onchange="this.form.querySelector('.resbox').style.display=this.value==='1'?'flex':'none'"><option value="0">من غير حجز</option><option value="1">حجز وقت (مقدم)</option></select><span class="resbox" style="display:none;gap:6px;align-items:center"><input name="rh" type="number" min="0" max="24" placeholder="ساعات" style="width:80px"><input name="rmin" type="number" min="0" max="59" placeholder="دقائق" style="width:80px"></span><button class="green">ابدأ</button></form></div>`;
   }
   const isum=s.items.reduce((a,i)=>a+i.qty*i.price,0);
   return h+`<div class="card busy"><h3><span>${s.pausedAt?'⏸ متوقف مؤقتًا':'شغال'}</span><span class="tag">${s.mode==='multi'?'مالتي':'فردي'}</span></h3>
@@ -485,7 +485,9 @@ const A={
   start(f,id){const dv=D.devices.find(d=>d.id===id); if(!dv||D.sessions.some(s=>s.devId===id&&!s.end))return false;
     const m=f.mode.value==='multi'?'multi':'single';
     D.sessions.push({id:nid(),devId:id,mode:m,rate:m==='multi'?dv.rm:dv.rs,customer:f.customer.value.trim().slice(0,100),start:Date.now(),end:null,timeCost:0,itemsCost:0,discount:0,total:0,items:[]});
-    const pre=parseInt(f.pre&&f.pre.value)||0;if(pre){const ns=D.sessions[D.sessions.length-1],a=Math.round(ns.rate*pre*100)/100;ns.pre=pre;ns.pays=[{a,at:Date.now(),pre:true}];toast('تم تسجيل مقدم '+pre+' ساعة: '+money(a)+' جنيه.');}
+    if(f.res&&f.res.value==='1'){const mins=Math.max(0,parseInt(f.rh.value)||0)*60+Math.max(0,parseInt(f.rmin.value)||0);
+      if(mins>0){const ns=D.sessions[D.sessions.length-1],a=Math.ceil(ns.rate*mins/60);ns.pre=mins/60;ns.pays=[{a,at:Date.now(),pre:true}];toast('تم حجز '+Math.floor(mins/60)+' ساعة و'+mins%60+' دقيقة: مقدم '+money(a)+' جنيه.');}
+      else toast('الحجز من غير وقت: اتفتحت الجلسة عادي. اكتب الساعات أو الدقائق لو عايز حجز.');}
     save();render();return false;},
   addItem(f,sid){const s=D.sessions.find(x=>x.id===sid&&!x.end),p=D.products.find(x=>x.id==f.pid.value&&x.active),q=Math.max(1,Math.min(99,parseInt(f.qty.value)||1));
     if(!s)return false; if(!p){toast('اختار المنتج الأول.');render();return false;} if(p.stock<q){toast('المخزون مش كفاية.');render();return false;}
