@@ -85,7 +85,7 @@ body.light [style*="#fca5a5"]{color:#b91c1c!important}
 body.light [style*="#fcd34d"]{color:#b45309!important}
 body.light [style*="#38bdf8"]{color:#0369a1!important}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
-.tile{background:#1e293b;border:2px solid #334155;border-radius:14px;padding:12px;text-align:center;cursor:pointer;min-height:130px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+.tile{background:#1e293b;border:2px solid #334155;border-radius:14px;padding:12px;text-align:center;cursor:pointer;min-height:150px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
 .tile.busy{border-color:#f59e0b}.tile.free{border-color:#22c55e}
 .tile b{font-size:17px}.tile .timer{font-size:22px;margin:2px 0}.tile .cost{margin:0}
 .step{display:flex;align-items:center;gap:4px}.step button{width:38px;padding:8px 0;font-size:20px;line-height:1}
@@ -143,6 +143,7 @@ const money=n=>(Math.round((+n||0)*100)/100).toLocaleString('en-US',{minimumFrac
 const p2=n=>String(n).padStart(2,'0');
 const dstr=ms=>{const d=new Date(ms);return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());};
 const tstr=ms=>{const d=new Date(ms);return p2(d.getMonth()+1)+'-'+p2(d.getDate())+' '+p2(d.getHours())+':'+p2(d.getMinutes());};
+const hm=ms=>{const d=new Date(ms),h=d.getHours();return (h%12||12)+':'+p2(d.getMinutes())+(h<12?' ص':' م');};
 const daysBetween=(a,b)=>Math.round((Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/DAY);
 
 /* ---------- تخزين ---------- */
@@ -337,6 +338,8 @@ function pickProd(){const all=D.products.filter(p=>p.active).sort((a,b)=>a.name.
   <div class="plist">${all.map(p=>`<div class="pit${p.stock>0?'':' out'}" data-n="${esc(p.name.toLowerCase())}"${p.stock>0?` onclick="pkSel(this,${p.id})"`:''}><span>${esc(p.name)}</span><span class="muted">${money(p.price)} · ${p.stock>0?p.stock:'خلص'}</span></div>`).join('')||'<div class="muted" style="padding:10px">مفيش منتجات. أضفها من تبويب المنتجات.</div>'}</div><div class="psel muted">اختار المنتج من القائمة</div></div>`;}
 function pkFilter(i){const q=i.value.trim().toLowerCase();i.parentNode.querySelectorAll('.pit').forEach(e=>{e.style.display=e.dataset.n.includes(q)?'':'none';});}
 function pkSel(el,id){const p=el.closest('.pick');p.querySelector('input[name=pid]').value=id;p.querySelectorAll('.pit.sel').forEach(x=>x.classList.remove('sel'));el.classList.add('sel');p.querySelector('.psel').textContent='المختار: '+el.firstChild.textContent;}
+function conIcon(type,w){const n=String(type||'').replace(/\D/g,'').slice(0,1)||'?',c={'3':'#a78bfa','4':'#38bdf8','5':'#22d3ee'}[n]||'#94a3b8';
+  return `<svg width="${w||56}" height="${Math.round((w||56)*0.625)}" viewBox="0 0 64 40" aria-hidden="true" style="display:block"><rect x="2" y="6" width="60" height="28" rx="8" fill="${c}" fill-opacity=".16" stroke="${c}" stroke-width="2.5"/><path d="M12 15h40" stroke="${c}" stroke-width="2.5" stroke-linecap="round"/><circle cx="53" cy="27" r="2.4" fill="${c}"/><text x="30" y="29" text-anchor="middle" font-size="13" font-weight="800" fill="${c}" font-family="system-ui,sans-serif">${n}</text></svg>`;}
 function vDevices(){
   const devs=D.devices.filter(d=>d.active);
   const stock=D.products.filter(p=>p.active&&p.stock>0);
@@ -347,9 +350,9 @@ function vDevices(){
   h+='<div class="tiles">';
   for(const d of devs){
     const s=D.sessions.find(x=>x.devId===d.id&&!x.end);
-    if(!s) h+=`<div class="tile free" onclick="A.open(${d.id})"><b>${esc(d.name)}</b><span class="tag">${esc(d.type)}</span><div class="muted" style="margin-top:10px">فاضي</div></div>`;
+    if(!s) h+=`<div class="tile free" onclick="A.open(${d.id})">${conIcon(d.type)}<b>${esc(d.name)}</b><span class="tag">${esc(d.type)}</span><div class="muted" style="margin-top:10px">فاضي</div></div>`;
     else{const isum=s.items.reduce((a,i)=>a+i.qty*i.price,0);
-      h+=`<div class="tile busy" onclick="A.open(${d.id})"><b>${esc(d.name)}</b><span class="tag">${esc(d.type)} · ${s.mode==='multi'?'مالتي':'فردي'}${s.pausedAt?' · ⏸ متوقف':''}</span>
+      h+=`<div class="tile busy" onclick="A.open(${d.id})">${conIcon(d.type)}<b>${esc(d.name)}</b><span class="tag">${esc(d.type)} · ${s.mode==='multi'?'مالتي':'فردي'}${s.pausedAt?' · ⏸ متوقف':''}</span>
       <div class="timer" data-start="${s.start+(s.pauseTotal||0)}"${s.pausedAt?` data-paused="${s.pausedAt}"`:''} data-pre="${(s.pre||0)*36e5}" data-rate="${s.rate}" data-extra="${isum}" data-paid="${paidSum(s)}" data-id="${s.id}">00:00:00</div>
       <div class="cost"><b id="t${s.id}">0</b> جنيه</div><div class="muted">${s.customer?esc(s.customer):'&nbsp;'}</div></div>`;}
   }
@@ -359,14 +362,15 @@ function vDevices(){
 }
 function devPage(d,stock,opts){
   const s=D.sessions.find(x=>x.devId===d.id&&!x.end);
-  let h=`<button class="gray" onclick="A.back()">← رجوع</button><h2 style="margin:10px 0">${esc(d.name)} <span class="tag">${esc(d.type)}</span></h2>`;
+  let h=`<button class="gray" onclick="A.back()">← رجوع</button><h2 style="margin:10px 0;display:flex;align-items:center;gap:10px">${conIcon(d.type,48)}${esc(d.name)} <span class="tag">${esc(d.type)}</span></h2>`;
   if(!s){
     const b=lastBill&&D.sessions.find(x=>x.id===lastBill&&x.devId===d.id&&x.end);
     if(b){
       const min=Math.max(1,Math.ceil((b.end-b.start-(b.pauseTotal||0))/60000));
       return h+`<div class="card free"><h3><span>✅ تم انتهاء الجلسة (${esc(d.name)})</span></h3>
       <div class="muted">${b.mode==='multi'?'مالتي':'فردي'} · ${money(b.rate)} في الساعة${b.customer?' · '+esc(b.customer):''}</div>
-      <div class="wrap"><table><tr><td>مدة اللعب</td><td>${min} دقيقة</td><td><b>${money(b.timeCost)}</b></td></tr>
+      <div class="wrap"><table><tr><td>بدأت الساعة</td><td></td><td><b>${hm(b.start)}</b></td></tr><tr><td>انتهت الساعة</td><td></td><td><b>${hm(b.end)}</b></td></tr>
+      ${Math.round((b.pauseTotal||0)/60000)?`<tr><td>وقت التوقف</td><td></td><td>${Math.round(b.pauseTotal/60000)} دقيقة</td></tr>`:''}<tr><td>مدة اللعب</td><td>${min} دقيقة</td><td><b>${money(b.timeCost)}</b></td></tr>
       ${b.items.map(i=>`<tr><td>${esc(i.name)}</td><td>× ${i.qty}</td><td>${money(i.qty*i.price)}</td></tr>`).join('')}
       ${b.discount?`<tr><td>خصم</td><td></td><td>- ${money(b.discount)}</td></tr>`:''}${paidSum(b)?`<tr><td>إجمالي الجلسة</td><td></td><td>${money(b.total)}</td></tr><tr><td>مدفوع قبل كده</td><td></td><td>- ${money(paidSum(b))}</td></tr>`:''}</table></div>
       <div class="bill">${paidSum(b)>b.total?'باقي للعميل':paidSum(b)?'المتبقي':'الإجمالي'}: <b>${money(Math.abs(b.total-paidSum(b)))}</b> جنيه</div>
