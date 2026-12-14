@@ -299,7 +299,7 @@ function copyText(t){try{navigator.clipboard.writeText(t);}catch(e){const i=docu
 const defaults=()=>({shop:'',seq:1,devices:[],products:[],sessions:[],expenses:[]});
 function loadData(){try{const r=JSON.parse(Store.get('psm_data')); if(r&&typeof r==='object')return Object.assign(defaults(),r);}catch(e){} return defaults();}
 let D=loadData();
-function save(){if(VIEWER)return;try{Store.set('psm_data',JSON.stringify(D));}catch(e){alert('مساحة التخزين ممتلئة! خد نسخة احتياطية من الإعدادات.');}try{pushSnap();}catch(e){}}
+function save(){if(VIEWER)return;try{Store.set('psm_data',JSON.stringify(D));}catch(e){alert('مساحة التخزين ممتلئة! خد نسخة احتياطية من الإعدادات.');}try{pushSnap();}catch(e){}try{bkAuto();}catch(e){}}
 const nid=()=>D.seq++;
 let tab='devices', openDev=null, lastBill=null, flashMsg='', R={from:dstr(Date.now()),to:dstr(Date.now())};
 const TYPES=['PS3','PS4','PS5'];
@@ -313,6 +313,7 @@ function renderNav(){
   if(ST&&ST.trial) w=`<div class="flash warn">تجربة مجانية: باقي ${ST.left} يوم. فعّل اشتراكك من الإعدادات.</div>`;
   else if(ST&&ST.left<=14) w=`<div class="flash warn">اشتراكك ينتهي ${ST.left===0?'النهارده':'بعد '+ST.left+' يوم'}. جدّد من الإعدادات.</div>`;
   n.innerHTML=`<b>🎮 ${esc(D.shop||TITLE)}</b>`+L.map(x=>`<a class="${tab===x[0]?'on':''}" onclick="go('${x[0]}')">${x[1]}</a>`).join('');
+  w+=bkBanner();
   if(VIEWER)w=vBanner();
   const b=$('#banner'); if(b)b.innerHTML=w;
 }
@@ -479,7 +480,7 @@ function vSettings(){
   <div class="row"><button class="gray" onclick="copyText('${fmtDev(SYS.dev)}')">نسخ الرمز</button><button class="gray" onclick="A.recheck(this)">اختبار الاتصال الآن</button></div>
   <textarea id="keybox" placeholder="اكتب كود التفعيل أو التجديد هنا"></textarea><div class="e" id="keyerr"></div><button class="green" onclick="A.renew()">تفعيل / تجديد</button>
   <div class="muted" style="margin-top:8px;text-align:center">للتواصل والتجديد:</div>${contactHtml()}</div>
-  ${NATIVE?`<h2>مكان البيانات</h2><div class="card"><div class="muted" style="direction:ltr;text-align:left">${esc(NATIVE.dataPath)}</div><div class="muted">معرّف البارتيشن: ${esc(NATIVE.vol)}. البيانات محفوظة على البارتيشن ده، وفيه نسخة احتياطية تلقائية كل يوم في فولدر backups جنبها. الاشتراك مربوط بالبارتيشن.</div></div>`:''}<h2>نسخة احتياطية</h2><div class="card"><div class="muted">البيانات محفوظة على الجهاز ده فقط. خد نسخة احتياطية بشكل دوري، وقبل ما تمسح بيانات المتصفح أو تغيّر الجهاز.</div>
+  ${NATIVE?`<h2>مكان البيانات</h2><div class="card"><div class="muted" style="direction:ltr;text-align:left">${esc(NATIVE.dataPath)}</div><div class="muted">معرّف البارتيشن: ${esc(NATIVE.vol)}. البيانات محفوظة على البارتيشن ده، وفيه نسخة احتياطية تلقائية كل يوم في فولدر backups جنبها. الاشتراك مربوط بالبارتيشن.</div></div>`:''}${bkCard()}<h2>نسخة احتياطية</h2><div class="card"><div class="muted">البيانات محفوظة على الجهاز ده فقط. خد نسخة احتياطية بشكل دوري، وقبل ما تمسح بيانات المتصفح أو تغيّر الجهاز.</div>
   <div class="row"><button onclick="A.export()">تنزيل نسخة احتياطية</button><button class="gray" onclick="A.exportCopy()">نسخ البيانات (نص)</button>
   <label class="tag" style="padding:9px 14px">استرجاع من ملف<input type="file" accept=".json,application/json" style="display:none" onchange="A.import(this)"></label></div></div>`;
 }
@@ -774,6 +775,61 @@ function startViewer(room,vt){
 let WL=null;async function wake(){try{if(navigator.wakeLock&&!document.hidden&&(!WL||WL.released))WL=await navigator.wakeLock.request('screen');}catch(e){}}
 document.addEventListener('visibilitychange',wake);document.addEventListener('click',wake);
 
+/* ---------- النسخ الاحتياطي التلقائي (نسخة الرابط) ---------- */
+const BK_WIN=!NATIVE&&/Windows/i.test(navigator.userAgent)&&!!window.showDirectoryPicker;
+const BK_IOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+let bkDir=null,bkOk=false,bkErr=false,bkQ=Promise.resolve();
+const bkHas=d=>!!(d&&((d.devices||[]).length||(d.products||[]).length||(d.sessions||[]).length||(d.expenses||[]).length));
+function bkDB(mode,fn){return new Promise((res,rej)=>{const o=indexedDB.open('psm_bk',1);o.onupgradeneeded=()=>o.result.createObjectStore('h');o.onerror=()=>rej(o.error);
+  o.onsuccess=()=>{const db=o.result,t=db.transaction('h',mode),q=fn(t.objectStore('h'));t.oncomplete=()=>{db.close();res(q.result);};t.onerror=()=>{db.close();rej(t.error);};};});}
+async function bkWrite(name,text){const f=await bkDir.getFileHandle(name,{create:true}),w=await f.createWritable();await w.write(text);await w.close();}
+async function bkRead(name){try{const f=await bkDir.getFileHandle(name);return await(await f.getFile()).text();}catch(e){return null;}}
+function bkAuto(){
+  if(!BK_WIN||!bkDir||!bkOk||VIEWER||!bkHas(D))return;
+  bkQ=bkQ.then(async()=>{const t=JSON.stringify(D);await bkWrite('ps-backup-latest.json',t);await bkWrite('ps-backup-'+dstr(Date.now())+'.json',t);
+    SYS.bkAt=Date.now();saveSys();if(bkErr){bkErr=false;renderNav();}}).catch(()=>{if(!bkErr){bkErr=true;renderNav();}});
+}
+// أول ربط: لو فيه نسخة قديمة في الفولدر منكتبش فوقها من غير ما نحافظ عليها
+async function bkStart(){
+  const old=await bkRead('ps-backup-latest.json');
+  if(old){let o=null;try{o=JSON.parse(old);}catch(e){}
+    if(!bkHas(D)&&bkHas(o)&&confirm('لقيت نسخة احتياطية في الفولدر. تسترجعها؟')){D=Object.assign(defaults(),o);save();}
+    else await bkWrite('ps-backup-old-'+Date.now()+'.json',old);}
+  bkAuto();
+}
+async function bkPick(){
+  try{const h=await window.showDirectoryPicker({id:'psshop',mode:'readwrite'});
+    const dir=h.name==='PSShop_Backup'?h:await h.getDirectoryHandle('PSShop_Backup',{create:true});
+    bkDir=dir;bkOk=true;bkErr=false;await bkDB('readwrite',o=>o.put(dir,'dir'));await bkStart();
+    toast('تمام. النسخة بتتحفظ تلقائي في فولدر PSShop_Backup.');render();
+  }catch(e){if(e&&e.name!=='AbortError'){toast('الفولدر ده مينفعش. اعمل فولدر جديد جوه D واختاره.');render();}}
+}
+async function bkAllow(){try{if(await bkDir.requestPermission({mode:'readwrite'})==='granted'){bkOk=true;bkErr=false;bkAuto();render();}}catch(e){bkPick();}}
+async function bkLoad(){if(!BK_WIN)return;try{bkDir=await bkDB('readonly',o=>o.get('dir'))||null;if(bkDir){bkOk=await bkDir.queryPermission({mode:'readwrite'})==='granted';bkAuto();}}catch(e){bkDir=null;}}
+function bkPhone(){
+  const fn='ps-backup-'+dstr(Date.now())+'.json',b=new Blob([JSON.stringify(D)],{type:'application/json'});
+  const done=()=>{SYS.bkDay=dstr(Date.now());SYS.bkAt=Date.now();saveSys();toast('تم حفظ نسخة النهارده.');render();};
+  if(BK_IOS){try{const f=new File([b],fn,{type:'application/json'});if(navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f]}).then(done).catch(()=>{});return;}}catch(e){}}
+  const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=fn;document.body.appendChild(a);a.click();a.remove();done();
+}
+function bkBanner(){
+  if(NATIVE||VIEWER||!ST||ST.s!=='ok')return '';
+  const bar=(t,fn,l)=>`<div class="flash warn">${t} <button class="green" style="padding:6px 12px" onclick="${fn}()">${l}</button></div>`;
+  if(BK_WIN){
+    if(!bkDir)return bar('اختار فولدر على بارتيشن D علشان النسخة تتحفظ لوحدها.','bkPick','اختيار الفولدر');
+    if(!bkOk)return bar('الحفظ التلقائي محتاج موافقتك.','bkAllow','تفعيل');
+    if(bkErr)return bar('النسخة الاحتياطية متحفظتش.','bkPick','اختار الفولدر تاني');
+    return '';
+  }
+  return bkHas(D)&&SYS.bkDay!==dstr(Date.now())?bar('نسخة النهارده لسه متحفظتش.','bkPhone','احفظ على الجهاز'):'';
+}
+function bkCard(){
+  if(NATIVE)return '';
+  const last=SYS.bkAt?tstr(SYS.bkAt):'-';
+  return `<h2>النسخ على الجهاز</h2><div class="card"><div class="muted">آخر نسخة: ${last}${BK_WIN?(bkDir?' · الفولدر: '+esc(bkDir.name):''):' · الملف بيتحفظ في التنزيلات (الآيفون: اختار «حفظ في الملفات»)'}</div>
+  <button class="green" style="margin-top:8px" onclick="${BK_WIN?'bkPick':'bkPhone'}()">${BK_WIN?'اختيار / تغيير الفولدر':'احفظ نسخة دلوقتي'}</button></div>`;
+}
+
 /* ---------- تشغيل ---------- */
 (async function boot(){
   applyTheme();
@@ -784,7 +840,7 @@ document.addEventListener('visibilitychange',wake);document.addEventListener('cl
   $('#app').innerHTML='<div class="center"><div class="box">جاري التحقق من الاشتراك...</div></div>';
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}
   if(SYS.lic){const r=await verifyKey(SYS.lic); LIC=r.ok?r.lic:null;}
-  await sync(); refresh(); wake(); startHost();
+  await bkLoad(); await sync(); refresh(); wake(); startHost();
   setInterval(cycle,CHECK_EVERY_HOURS*HOUR);
   window.addEventListener('online',cycle);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-SYS.lastSync>HOUR)cycle();});
